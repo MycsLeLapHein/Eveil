@@ -6,11 +6,20 @@ export interface AndroidPermissionStatus {
   exactAlarm: boolean;
   battery: boolean;
   notifications: boolean;
+  deviceAdmin?: boolean;
   alarmVolumePercent: number;
+}
+
+export interface AntiCheatConfig {
+  preventVolumeDown: boolean;
+  preventAppExit: boolean;
 }
 
 interface EveilAndroidNative {
   getPermissionsJson: () => string;
+  setAntiCheatConfig?: (preventVolumeDown: boolean, preventAppExit: boolean) => void;
+  requestDeviceAdmin?: () => void;
+  removeDeviceAdmin?: () => void;
   requestOverlayPermission: () => void;
   requestExactAlarmPermission: () => void;
   requestIgnoreBatteryOptimization: () => void;
@@ -21,7 +30,8 @@ interface EveilAndroidNative {
     crescendo: boolean,
     vibrate: boolean,
     watchVibration: boolean,
-    label: string
+    label: string,
+    isActiveAlarm: boolean
   ) => void;
   stopAlarmSound: () => void;
   playCheckChime: () => void;
@@ -49,6 +59,18 @@ export function getAndroidPermissions(): AndroidPermissionStatus | null {
   } catch {
     return null;
   }
+}
+
+export function syncAntiCheatWithAndroid(config: AntiCheatConfig): void {
+  window.EveilAndroid?.setAntiCheatConfig?.(config.preventVolumeDown, config.preventAppExit);
+}
+
+export function requestAndroidDeviceAdmin(): void {
+  window.EveilAndroid?.requestDeviceAdmin?.();
+}
+
+export function removeAndroidDeviceAdmin(): void {
+  window.EveilAndroid?.removeDeviceAdmin?.();
 }
 
 export function requestOverlayPermission(): void {
@@ -106,7 +128,8 @@ export function startNativeAlarmSound(
   crescendo: boolean,
   vibrate: boolean,
   watchVibration = true,
-  label = 'Réveil'
+  label = 'Réveil',
+  isActiveAlarm = false
 ): boolean {
   if (!isAndroidApk()) return false;
   window.EveilAndroid!.startAlarmSound(
@@ -115,7 +138,8 @@ export function startNativeAlarmSound(
     crescendo,
     vibrate,
     watchVibration,
-    label
+    label,
+    isActiveAlarm
   );
   return true;
 }

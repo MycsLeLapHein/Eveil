@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Smartphone, Watch, X } from 'lucide-react';
+import { Check, Shield, Smartphone, Watch, X } from 'lucide-react';
 import {
   AndroidPermissionStatus,
+  AntiCheatConfig,
   getAndroidPermissions,
   isAndroidApk,
+  removeAndroidDeviceAdmin,
+  requestAndroidDeviceAdmin,
   requestBatteryExemption,
   requestExactAlarmPermission,
   requestNotificationPermission,
@@ -12,10 +15,16 @@ import {
 } from '../native/androidBridge';
 
 interface AndroidPermissionsModalProps {
+  antiCheat: AntiCheatConfig;
+  onChangeAntiCheat: (next: AntiCheatConfig) => void;
   onClose: () => void;
 }
 
-export const AndroidPermissionsModal: React.FC<AndroidPermissionsModalProps> = ({ onClose }) => {
+export const AndroidPermissionsModal: React.FC<AndroidPermissionsModalProps> = ({
+  antiCheat,
+  onChangeAntiCheat,
+  onClose,
+}) => {
   const nativeMode = isAndroidApk();
   const [perms, setPerms] = useState<AndroidPermissionStatus | null>(() => getAndroidPermissions());
   const [watchTestSent, setWatchTestSent] = useState(false);
@@ -35,7 +44,7 @@ export const AndroidPermissionsModal: React.FC<AndroidPermissionsModalProps> = (
     {
       key: 'overlay',
       title: 'Afficher au-dessus des autres applications',
-      detail: 'SYSTEM_ALERT_WINDOW · Ouvre le défi de réveil par-dessus toutes les apps et l’écran verrouillé.',
+      detail: 'SYSTEM_ALERT_WINDOW · Ouvre le défi de réveil par-dessus toutes les apps et ramène Éveil au premier plan.',
       granted: perms?.overlay ?? false,
       action: requestOverlayPermission,
     },
@@ -55,12 +64,14 @@ export const AndroidPermissionsModal: React.FC<AndroidPermissionsModalProps> = (
     },
     {
       key: 'notifications',
-      title: 'Notifications plein écran',
-      detail: 'POST_NOTIFICATIONS · Maintient le service d’alarme prioritaire au premier plan.',
+      title: 'Notifications plein écran & montre',
+      detail: 'POST_NOTIFICATIONS · Maintient le service d’alarme prioritaire et les vibrations montre.',
       granted: perms?.notifications ?? false,
       action: requestNotificationPermission,
     },
   ];
+
+  const deviceAdminActive = Boolean(perms?.deviceAdmin);
 
   return (
     <div
@@ -72,16 +83,16 @@ export const AndroidPermissionsModal: React.FC<AndroidPermissionsModalProps> = (
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label="Configuration Android APK"
+        aria-label="Sécurité anti-triche et configuration Android"
       >
         <div className="flex items-start justify-between gap-4 border-b border-black/10 dark:border-white/10 pb-4">
           <div>
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[#C83A1E] dark:text-[#E25134]">
               <Smartphone className="w-3.5 h-3.5" />
-              {nativeMode ? 'Application Android (.apk) active' : 'Projet Android (.apk) prêt pour GitHub'}
+              {nativeMode ? 'Application Android (.apk) active' : 'Sécurité anti-triche & Android (.apk)'}
             </div>
             <h2 className="font-display text-2xl font-semibold mt-1">
-              Autorisations et canal Alarme
+              Anti-triche et autorisations
             </h2>
           </div>
           <button
@@ -93,6 +104,82 @@ export const AndroidPermissionsModal: React.FC<AndroidPermissionsModalProps> = (
             <X className="w-5 h-5" />
           </button>
         </div>
+
+        {/* Anti-Cheat Protections Section */}
+        <section className="space-y-1 pb-4 border-b border-black/10 dark:border-white/10">
+          <div className="inline-flex items-center gap-2 text-xs font-medium text-[#66645E] dark:text-[#9C9A92] pb-2">
+            <Shield className="w-3.5 h-3.5 text-[#C83A1E] dark:text-[#E25134]" />
+            Protection pendant la sonnerie
+          </div>
+
+          <div className="divide-y divide-black/10 dark:divide-white/10 border-t border-black/10 dark:border-white/10">
+            <label className="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium">Empêcher de baisser le son</div>
+                <div className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
+                  Bloque les boutons Volume − et Muet du smartphone et verrouille le niveau Alarme tant que le défi n’est pas résolu.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={antiCheat.preventVolumeDown}
+                onChange={(e) =>
+                  onChangeAntiCheat({ ...antiCheat, preventVolumeDown: e.target.checked })
+                }
+                className="w-5 h-5 accent-[#C83A1E] shrink-0 cursor-pointer"
+              />
+            </label>
+
+            <label className="py-3.5 flex items-center justify-between gap-4 cursor-pointer">
+              <div>
+                <div className="text-sm font-medium">Empêcher de quitter l’application</div>
+                <div className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
+                  Bloque le bouton Retour et ramène automatiquement Éveil au premier plan si vous tentez de revenir à l’accueil ou de fermer l’app.
+                </div>
+              </div>
+              <input
+                type="checkbox"
+                checked={antiCheat.preventAppExit}
+                onChange={(e) =>
+                  onChangeAntiCheat({ ...antiCheat, preventAppExit: e.target.checked })
+                }
+                className="w-5 h-5 accent-[#C83A1E] shrink-0 cursor-pointer"
+              />
+            </label>
+
+            <div className="py-3.5 flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">Empêcher de désinstaller ou désactiver l’app</div>
+                <div className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
+                  Protection Administrateur d’appareil Android (désactivable ici quand vous êtes bien réveillé).
+                </div>
+              </div>
+              {nativeMode ? (
+                deviceAdminActive ? (
+                  <button
+                    type="button"
+                    onClick={removeAndroidDeviceAdmin}
+                    className="min-h-[38px] px-3.5 rounded-md border border-black/15 dark:border-white/15 text-xs font-medium whitespace-nowrap shrink-0 hover:border-[#C83A1E] transition-colors"
+                  >
+                    Désactiver
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={requestAndroidDeviceAdmin}
+                    className="min-h-[38px] px-3.5 rounded-md bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
+                  >
+                    Activer
+                  </button>
+                )
+              ) : (
+                <span className="text-xs text-[#66645E] dark:text-[#9C9A92] whitespace-nowrap shrink-0">
+                  Disponible sur APK
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
 
         {/* Dedicated Alarm Audio Channel info */}
         <div className="pb-4 border-b border-black/10 dark:border-white/10 space-y-1.5">

@@ -4,15 +4,21 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.KeyguardManager
+import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
 import android.provider.Settings
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
 import android.webkit.PermissionRequest
@@ -21,12 +27,12 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
-import android.graphics.Color
 import org.json.JSONObject
 
 class MainActivity : AppCompatActivity() {
@@ -34,11 +40,30 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var pendingAlarmIdToTrigger: String? = null
     private var webReady = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var bounceBackRunnable: Runnable? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         volumeControlStream = AudioManager.STREAM_ALARM
+
+        // Block Back button while an alarm is ringing if preventAppExit is enabled
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (AntiCheatPrefs.isAlarmRinging && AntiCheatPrefs.preventAppExit(this@MainActivity)) {
+                    // Consume Back press so user must finish the wake-up mission
+                    return
+                }
+                if (::webView.isInitialized && webView.canGoBack()) {
+                    webView.goBack()
+                } else {
+                    isEnabled = false
+                    onBackPressedDispatcher.onBackPressed()
+                    isEnabled = true
+                }
+            }
+        })
 
         // Allow Activity to wake screen and appear above lock screen when alarm fires
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
@@ -93,14 +118,31 @@ class MainActivity : AppCompatActivity() {
         webView.loadUrl("https://appassets.androidplatform.net/assets/www/index.html")
     }
 
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        handleIncomingIntent(intent)
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (AntiCheatPrefs.isAlarmRinging && AntiCheatPrefs.preventVolumeDown(this)) {
+            if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ||
+                event.keyCode == KeyEvent.KEYCODE_VOLUME_MUTE
+            ) {
+                AlarmAudioPlayer.enforceLockedVolume(this)
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        scheduleReturnToForegroundIfRinging()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        scheduleReturnToForegroundIfRinging()
     }
 
     override fun onResume() {
         super.onResume()
+        cancelBounceBack()
         if (webReady) {
             webView.evaluateJavascript(
                 "window.dispatchEvent(new Event('eveil-android-permissions-updated'))",
@@ -109,9 +151,47 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onDestroy() {
+        cancelBounceBack()
+        super.onDestroy()
+    }
+
+    private fun cancelBounceBack() {
+        bounceBackRunnable?.let { mainHandler.removeCallbacks(it) }
+        bounceBackRunnable = null
+    }
+
+    private fun scheduleReturnToForegroundIfRinging() {
+        if (!AntiCheatPrefs.isAlarmRinging || !AntiCheatPrefs.preventAppExit(this)) return
+        if (!Settings.canDrawOverlays(this)) return
+
+        cancelBounceBack()
+        val runnable = Runnable {
+            if (!AntiCheatPrefs.isAlarmRinging || !AntiCheatPrefs.preventAppExit(this)) return@Runnable
+            val bringBack = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+            }
+            try {
+                startActivity(bringBack)
+            } catch (_: Exception) {
+            }
+        }
+        bounceBackRunnable = runnable
+        mainHandler.postDelayed(runnable, 350L)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingIntent(intent)
+    }
+
     private fun handleIncomingIntent(intent: Intent?) {
         val alarmId = intent?.getStringExtra(AlarmForegroundService.EXTRA_ALARM_ID)
         if (!alarmId.isNullOrEmpty()) {
+            AntiCheatPrefs.isAlarmRinging = true
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             pendingAlarmIdToTrigger = alarmId
             flushPendingTrigger()
@@ -129,6 +209,15 @@ class MainActivity : AppCompatActivity() {
                 null
             )
         }
+    }
+
+    private fun deviceAdminComponent(): ComponentName {
+        return ComponentName(this, EveilDeviceAdminReceiver::class.java)
+    }
+
+    private fun isDeviceAdminEnabled(): Boolean {
+        val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+        return dpm.isAdminActive(deviceAdminComponent())
     }
 
     inner class EveilAndroidBridge {
@@ -154,8 +243,46 @@ class MainActivity : AppCompatActivity() {
                 put("exactAlarm", canExact)
                 put("battery", ignoringBattery)
                 put("notifications", notifications)
+                put("deviceAdmin", isDeviceAdminEnabled())
                 put("alarmVolumePercent", alarmVol)
             }.toString()
+        }
+
+        @JavascriptInterface
+        fun setAntiCheatConfig(preventVolumeDown: Boolean, preventAppExit: Boolean) {
+            AntiCheatPrefs.save(this@MainActivity, preventVolumeDown, preventAppExit)
+        }
+
+        @JavascriptInterface
+        fun requestDeviceAdmin() {
+            val intent = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN).apply {
+                putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, deviceAdminComponent())
+                putExtra(
+                    DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                    "Empêche de désinstaller ou désactiver Éveil pendant qu’une alarme sonne."
+                )
+            }
+            startActivity(intent)
+        }
+
+        @JavascriptInterface
+        fun removeDeviceAdmin() {
+            if (AntiCheatPrefs.isAlarmRinging && AntiCheatPrefs.preventAppExit(this@MainActivity)) {
+                return
+            }
+            try {
+                val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
+                if (dpm.isAdminActive(deviceAdminComponent())) {
+                    dpm.removeActiveAdmin(deviceAdminComponent())
+                }
+            } catch (_: Exception) {
+            }
+            runOnUiThread {
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new Event('eveil-android-permissions-updated'))",
+                    null
+                )
+            }
         }
 
         @JavascriptInterface
@@ -212,13 +339,23 @@ class MainActivity : AppCompatActivity() {
             crescendo: Boolean,
             vibrate: Boolean,
             watchVibration: Boolean,
-            label: String
+            label: String,
+            isActiveAlarm: Boolean
         ) {
             runOnUiThread {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             AlarmForegroundService.stopIfRunning(this@MainActivity)
-            AlarmAudioPlayer.start(this@MainActivity, ringtoneId, volume, crescendo, vibrate)
+            AntiCheatPrefs.isAlarmRinging = isActiveAlarm
+            val shouldLockVolume = isActiveAlarm && AntiCheatPrefs.preventVolumeDown(this@MainActivity)
+            AlarmAudioPlayer.start(
+                this@MainActivity,
+                ringtoneId,
+                volume,
+                crescendo,
+                vibrate,
+                lockVolume = shouldLockVolume
+            )
             if (watchVibration) {
                 WatchNotifier.startRingingPulses(
                     this@MainActivity,
@@ -229,6 +366,8 @@ class MainActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun stopAlarmSound() {
+            AntiCheatPrefs.isAlarmRinging = false
+            cancelBounceBack()
             AlarmAudioPlayer.stop()
             WatchNotifier.stop(this@MainActivity)
             AlarmForegroundService.stopIfRunning(this@MainActivity)

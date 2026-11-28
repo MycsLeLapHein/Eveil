@@ -42,11 +42,13 @@ import { MissionLabView } from './components/MissionLabView';
 import { AndroidPermissionsModal } from './components/AndroidPermissionsModal';
 import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
+  AntiCheatConfig,
   getAndroidPermissions,
   getAndroidSystemAccent,
   isAndroidApk,
   syncAlarmsWithAndroid,
   syncAndroidSystemBars,
+  syncAntiCheatWithAndroid,
 } from './native/androidBridge';
 
 type ThemeMode = 'light' | 'dark' | 'system';
@@ -55,6 +57,7 @@ const ALARMS_KEY = 'eveil_alarms_v1';
 const LOGS_KEY = 'eveil_sleep_logs_v1';
 const THEME_KEY = 'eveil_theme_mode_v2';
 const DEFAULT_RINGTONE_KEY = 'eveil_default_ringtone_v1';
+const ANTICHEAT_KEY = 'eveil_anticheat_v1';
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -77,6 +80,12 @@ export default function App() {
   );
   const [defaultRingtone, setDefaultRingtone] = useState<RingtoneId>(() =>
     loadJson<RingtoneId>(DEFAULT_RINGTONE_KEY, 'aube-carillon')
+  );
+  const [antiCheat, setAntiCheat] = useState<AntiCheatConfig>(() =>
+    loadJson<AntiCheatConfig>(ANTICHEAT_KEY, {
+      preventVolumeDown: true,
+      preventAppExit: true,
+    })
   );
 
   const [now, setNow] = useState<Date>(() => new Date());
@@ -172,6 +181,15 @@ export default function App() {
     }
   }, [defaultRingtone]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(ANTICHEAT_KEY, JSON.stringify(antiCheat));
+    } catch {
+      // Ignore
+    }
+    syncAntiCheatWithAndroid(antiCheat);
+  }, [antiCheat]);
+
   // Sync alarms with native Android AlarmManager whenever alarms or snooze change
   useEffect(() => {
     syncAlarmsWithAndroid(
@@ -223,6 +241,7 @@ export default function App() {
       vibrate: true,
       watchVibration: alarm.watchVibration ?? true,
       label: alarm.label,
+      isActiveAlarm: true,
     });
     setRingingState({ alarm, snoozeCount, isTest });
   };
@@ -480,7 +499,7 @@ export default function App() {
   };
 
   const handleToggleTempMute = () => {
-    if (!ringingState) return;
+    if (!ringingState || antiCheat.preventVolumeDown) return;
     if (ringMuted) {
       if (muteRestoreTimerRef.current !== null) {
         window.clearTimeout(muteRestoreTimerRef.current);
@@ -489,6 +508,10 @@ export default function App() {
       soundEngine.startRingtone(ringingState.alarm.ringtone, {
         volume: ringingState.alarm.volume,
         crescendo: false,
+        vibrate: true,
+        watchVibration: ringingState.alarm.watchVibration ?? true,
+        label: ringingState.alarm.label,
+        isActiveAlarm: true,
       });
       setRingMuted(false);
     } else {
@@ -499,6 +522,10 @@ export default function App() {
         soundEngine.startRingtone(ringingState.alarm.ringtone, {
           volume: ringingState.alarm.volume,
           crescendo: false,
+          vibrate: true,
+          watchVibration: ringingState.alarm.watchVibration ?? true,
+          label: ringingState.alarm.label,
+          isActiveAlarm: true,
         });
       }, 10_000);
     }
@@ -778,7 +805,7 @@ export default function App() {
                     className="min-h-[42px] px-3.5 rounded-md border border-black/15 dark:border-white/15 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[#C83A1E] transition-colors whitespace-nowrap"
                   >
                     <Smartphone className="w-3.5 h-3.5" />
-                    Mode Android (.apk)
+                    Anti-triche & Android
                   </button>
                 </div>
 
@@ -1002,6 +1029,8 @@ export default function App() {
         <RingingOverlay
           alarm={ringingState.alarm}
           snoozeCount={ringingState.snoozeCount}
+          preventVolumeDown={antiCheat.preventVolumeDown}
+          preventAppExit={antiCheat.preventAppExit}
           onDismiss={handleDismissAlarm}
           onSnooze={handleSnoozeAlarm}
           onToggleMuteTemporary={handleToggleTempMute}
@@ -1045,9 +1074,16 @@ export default function App() {
           </div>
         </div>
       )}
-      {/* Android APK Permissions & Build Guide Modal */}
+      {/* Android APK Permissions & Anti-Cheat Modal */}
       {showAndroidModal && (
-        <AndroidPermissionsModal onClose={() => setShowAndroidModal(false)} />
+        <AndroidPermissionsModal
+          antiCheat={antiCheat}
+          onChangeAntiCheat={(next) => {
+            setAntiCheat(next);
+            showNotice('Options anti-triche mises à jour.');
+          }}
+          onClose={() => setShowAndroidModal(false)}
+        />
       )}
     </div>
   );

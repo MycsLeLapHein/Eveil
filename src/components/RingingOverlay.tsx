@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Lock, Volume2, VolumeX } from 'lucide-react';
 import { Alarm } from '../types/alarm';
 import { DIFFICULTY_LABELS, MISSION_LABELS, RINGTONES } from '../data/defaults';
 import { MissionChallenge } from './MissionChallenge';
@@ -7,6 +7,8 @@ import { MissionChallenge } from './MissionChallenge';
 interface RingingOverlayProps {
   alarm: Alarm;
   snoozeCount: number;
+  preventVolumeDown: boolean;
+  preventAppExit: boolean;
   onDismiss: (solveSeconds: number) => void;
   onSnooze: () => void;
   onToggleMuteTemporary?: () => void;
@@ -16,6 +18,8 @@ interface RingingOverlayProps {
 export const RingingOverlay: React.FC<RingingOverlayProps> = ({
   alarm,
   snoozeCount,
+  preventVolumeDown,
+  preventAppExit,
   onDismiss,
   onSnooze,
   onToggleMuteTemporary,
@@ -28,6 +32,17 @@ export const RingingOverlay: React.FC<RingingOverlayProps> = ({
     const id = window.setInterval(() => setNow(new Date()), 500);
     return () => window.clearInterval(id);
   }, []);
+
+  // Prevent accidental browser tab close while alarm is ringing when preventAppExit is enabled
+  useEffect(() => {
+    if (!preventAppExit) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [preventAppExit]);
 
   const ringtoneName = RINGTONES.find((r) => r.id === alarm.ringtone)?.name ?? alarm.ringtone;
   const canSnooze =
@@ -55,20 +70,27 @@ export const RingingOverlay: React.FC<RingingOverlayProps> = ({
       <div className="min-h-full max-w-5xl mx-auto px-5 sm:px-8 py-8 sm:py-12 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
         {/* Left 5 cols: Time & Alarm Context */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="flex items-center justify-between border-b border-black/10 dark:border-white/10 pb-4">
+          <div className="flex items-center justify-between gap-3 border-b border-black/10 dark:border-white/10 pb-4">
             <span className="text-sm font-medium text-[#C83A1E] dark:text-[#E25134]">
               Alarme en cours
             </span>
-            {onToggleMuteTemporary && (
-              <button
-                type="button"
-                onClick={onToggleMuteTemporary}
-                className="min-h-[40px] px-3 rounded-md text-xs font-medium text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF] inline-flex items-center gap-1.5 border border-black/10 dark:border-white/12 transition-colors"
-                title="Couper le son pendant 10 s pour réfléchir"
-              >
-                {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
-                {isMuted ? 'Son en pause' : 'Pause audio'}
-              </button>
+            {preventVolumeDown ? (
+              <span className="text-xs text-[#66645E] dark:text-[#9C9A92] inline-flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                Volume verrouillé
+              </span>
+            ) : (
+              onToggleMuteTemporary && (
+                <button
+                  type="button"
+                  onClick={onToggleMuteTemporary}
+                  className="min-h-[40px] px-3 rounded-md text-xs font-medium text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF] inline-flex items-center gap-1.5 border border-black/10 dark:border-white/12 transition-colors"
+                  title="Couper le son pendant 10 s pour réfléchir"
+                >
+                  {isMuted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  {isMuted ? 'Son en pause' : 'Pause audio'}
+                </button>
+              )
             )}
           </div>
 
