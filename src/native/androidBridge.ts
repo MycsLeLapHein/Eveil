@@ -7,6 +7,7 @@ export interface AndroidPermissionStatus {
   battery: boolean;
   notifications: boolean;
   deviceAdmin?: boolean;
+  canInstallPackages?: boolean;
   alarmVolumePercent: number;
 }
 
@@ -15,8 +16,39 @@ export interface AntiCheatConfig {
   preventAppExit: boolean;
 }
 
+export type UpdateStatusState =
+  | 'idle'
+  | 'checking'
+  | 'up_to_date'
+  | 'available'
+  | 'downloading'
+  | 'ready'
+  | 'error';
+
+export interface AndroidUpdateStatus {
+  state: UpdateStatusState;
+  autoUpdateEnabled: boolean;
+  repo: string;
+  repoOverride: string;
+  defaultRepo: string;
+  currentVersionName: string;
+  currentVersionCode: number;
+  latestVersionName: string;
+  latestVersionCode: number;
+  progress: number;
+  notes: string;
+  message: string;
+  canInstallPackages: boolean;
+  hasDownloadedApk: boolean;
+}
+
 interface EveilAndroidNative {
   getPermissionsJson: () => string;
+  getUpdateStateJson?: () => string;
+  setAutoUpdateConfig?: (enabled: boolean, repoOverride: string) => void;
+  checkForUpdates?: (autoDownload: boolean) => void;
+  installDownloadedUpdate?: () => void;
+  requestInstallPackagesPermission?: () => void;
   setAntiCheatConfig?: (preventVolumeDown: boolean, preventAppExit: boolean) => void;
   requestDeviceAdmin?: () => void;
   removeDeviceAdmin?: () => void;
@@ -59,6 +91,31 @@ export function getAndroidPermissions(): AndroidPermissionStatus | null {
   } catch {
     return null;
   }
+}
+
+export function getAndroidUpdateStatus(): AndroidUpdateStatus | null {
+  if (!isAndroidApk() || !window.EveilAndroid?.getUpdateStateJson) return null;
+  try {
+    return JSON.parse(window.EveilAndroid.getUpdateStateJson()) as AndroidUpdateStatus;
+  } catch {
+    return null;
+  }
+}
+
+export function setAndroidAutoUpdateConfig(enabled: boolean, repoOverride: string): void {
+  window.EveilAndroid?.setAutoUpdateConfig?.(enabled, repoOverride);
+}
+
+export function checkAndroidUpdates(autoDownload = true): void {
+  window.EveilAndroid?.checkForUpdates?.(autoDownload);
+}
+
+export function installAndroidUpdate(): void {
+  window.EveilAndroid?.installDownloadedUpdate?.();
+}
+
+export function requestInstallPackagesPermission(): void {
+  window.EveilAndroid?.requestInstallPackagesPermission?.();
 }
 
 export function syncAntiCheatWithAndroid(config: AntiCheatConfig): void {

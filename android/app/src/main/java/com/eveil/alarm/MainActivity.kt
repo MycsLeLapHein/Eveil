@@ -40,6 +40,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     private var pendingAlarmIdToTrigger: String? = null
     private var webReady = false
+    private var startupUpdateChecked = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var bounceBackRunnable: Runnable? = null
 
@@ -101,6 +102,7 @@ class MainActivity : AppCompatActivity() {
                     super.onPageFinished(view, url)
                     webReady = true
                     flushPendingTrigger()
+                    scheduleStartupAutoUpdateCheck()
                 }
             }
 
@@ -220,6 +222,31 @@ class MainActivity : AppCompatActivity() {
         return dpm.isAdminActive(deviceAdminComponent())
     }
 
+    private fun scheduleStartupAutoUpdateCheck() {
+        if (startupUpdateChecked) return
+        startupUpdateChecked = true
+        mainHandler.postDelayed({
+            if (AntiCheatPrefs.isAlarmRinging) return@postDelayed
+            if (!AppUpdater.isAutoUpdateEnabled(this)) return@postDelayed
+            if (AppUpdater.getEffectiveRepo(this).isBlank()) return@postDelayed
+            AppUpdater.checkForUpdate(this, autoDownload = true) { json ->
+                dispatchUpdateStatus(json)
+            }
+        }, 2500L)
+    }
+
+    private fun dispatchUpdateStatus(statusJson: String) {
+        if (!webReady) return
+        val escaped = JSONObject.quote(statusJson)
+        runOnUiThread {
+            if (!::webView.isInitialized) return@runOnUiThread
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('eveil-update-status', { detail: JSON.parse($escaped) }));",
+                null
+            )
+        }
+    }
+
     inner class EveilAndroidBridge {
         @JavascriptInterface
         fun getPermissionsJson(): String {
@@ -244,8 +271,39 @@ class MainActivity : AppCompatActivity() {
                 put("battery", ignoringBattery)
                 put("notifications", notifications)
                 put("deviceAdmin", isDeviceAdminEnabled())
+                put("canInstallPackages", AppUpdater.canInstallPackages(this@MainActivity))
                 put("alarmVolumePercent", alarmVol)
             }.toString()
+        }
+
+        @JavascriptInterface
+        fun getUpdateStateJson(): String {
+            return AppUpdater.getStateJson(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun setAutoUpdateConfig(enabled: Boolean, repoOverride: String) {
+            AppUpdater.saveConfig(this@MainActivity, enabled, repoOverride)
+            dispatchUpdateStatus(AppUpdater.getStateJson(this@MainActivity))
+        }
+
+        @JavascriptInterface
+        fun checkForUpdates(autoDownload: Boolean) {
+            AppUpdater.checkForUpdate(this@MainActivity, autoDownload) { json ->
+                dispatchUpdateStatus(json)
+            }
+        }
+
+        @JavascriptInterface
+        fun installDownloadedUpdate() {
+            AppUpdater.installDownloadedUpdate(this@MainActivity) { json ->
+                dispatchUpdateStatus(json)
+            }
+        }
+
+        @JavascriptInterface
+        fun requestInstallPackagesPermission() {
+            AppUpdater.requestInstallPermission(this@MainActivity)
         }
 
         @JavascriptInterface
