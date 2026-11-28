@@ -15,10 +15,12 @@ class AlarmForegroundService : Service() {
 
     private var wakeLock: PowerManager.WakeLock? = null
     private var ownedAudioSession: Int? = null
+    private var activeAlarmId: String = ""
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action
         if (action == ACTION_STOP) {
+            AntiCheatPrefs.isAlarmRinging = false
             AlarmAudioPlayer.stop(ownedAudioSession)
             ownedAudioSession = null
             WatchNotifier.stop(this)
@@ -30,7 +32,9 @@ class AlarmForegroundService : Service() {
         }
 
         isRunning = true
+        AntiCheatPrefs.isAlarmRinging = true
         val alarmId = intent?.getStringExtra(EXTRA_ALARM_ID) ?: ""
+        activeAlarmId = alarmId
         val label = intent?.getStringExtra(EXTRA_LABEL) ?: "Réveil"
         val ringtone = intent?.getStringExtra(EXTRA_RINGTONE) ?: "aube-carillon"
         val volume = intent?.getFloatExtra(EXTRA_VOLUME, 0.85f) ?: 0.85f
@@ -72,7 +76,8 @@ class AlarmForegroundService : Service() {
             ringtoneId = ringtone,
             volume = volume,
             crescendo = crescendo,
-            vibrate = true
+            vibrate = true,
+            lockVolume = AntiCheatPrefs.preventVolumeDown(this)
         )
 
         if (watchVibration) {
@@ -83,6 +88,22 @@ class AlarmForegroundService : Service() {
         startActivity(fullScreenIntent)
 
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (AntiCheatPrefs.isAlarmRinging && AntiCheatPrefs.preventAppExit(this)) {
+            val reopen = Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_ALARM_ID, activeAlarmId)
+            }
+            try {
+                startActivity(reopen)
+            } catch (_: Exception) {
+            }
+        }
     }
 
     override fun onDestroy() {

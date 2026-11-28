@@ -55,6 +55,7 @@ class SoundEngine {
       vibrate?: boolean;
       watchVibration?: boolean;
       label?: string;
+      isActiveAlarm?: boolean;
     } = {}
   ): void {
     const targetVolume = Math.min(1, Math.max(0.15, options.volume ?? 0.8));
@@ -67,7 +68,8 @@ class SoundEngine {
         Boolean(options.crescendo),
         Boolean(options.vibrate),
         Boolean(options.watchVibration),
-        options.label ?? 'Réveil'
+        options.label ?? 'Réveil',
+        Boolean(options.isActiveAlarm)
       )
     ) {
       this.clearWebTimersOnly();

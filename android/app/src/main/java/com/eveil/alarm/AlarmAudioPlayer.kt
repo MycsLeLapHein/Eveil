@@ -34,13 +34,16 @@ object AlarmAudioPlayer {
     private var focusRequest: AudioFocusRequest? = null
     @Volatile
     private var audioManagerRef: AudioManager? = null
+    @Volatile
+    private var lockedAlarmVolumeIndex: Int = -1
 
     fun start(
         context: Context,
         ringtoneId: String,
         volume: Float = 0.85f,
         crescendo: Boolean = true,
-        vibrate: Boolean = true
+        vibrate: Boolean = true,
+        lockVolume: Boolean = false
     ): Int {
         val mySession = sessionCounter.incrementAndGet()
         releasePreviousResources()
@@ -56,6 +59,20 @@ object AlarmAudioPlayer {
             .build()
 
         requestAlarmAudioFocus(appCtx, attributes)
+
+        if (lockVolume) {
+            val am = appCtx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_ALARM).coerceAtLeast(1)
+            val currentVol = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            val desiredMin = (maxVol * clampedTarget).toInt().coerceIn(1, maxVol)
+            lockedAlarmVolumeIndex = maxOf(currentVol, desiredMin)
+            try {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, lockedAlarmVolumeIndex, 0)
+            } catch (_: Exception) {
+            }
+        } else {
+            lockedAlarmVolumeIndex = -1
+        }
 
         if (vibrate) {
             startVibration(appCtx)
@@ -101,9 +118,15 @@ object AlarmAudioPlayer {
         thread(start = true, name = "EveilAlarmAudio-$mySession") {
             try {
                 var offset = 0
+                var lastVolCheck = System.currentTimeMillis()
                 while (sessionCounter.get() == mySession) {
+                    val nowMs = System.currentTimeMillis()
+                    if (lockVolume && nowMs - lastVolCheck >= 350L) {
+                        lastVolCheck = nowMs
+                        enforceLockedVolume(appCtx)
+                    }
                     if (crescendo) {
-                        val elapsedFraction = ((System.currentTimeMillis() - startTime) / 18000f).coerceIn(0f, 1f)
+                        val elapsedFraction = ((nowMs - startTime) / 18000f).coerceIn(0f, 1f)
                         val currentVol = 0.18f + (clampedTarget - 0.18f) * elapsedFraction
                         try {
                             track.setVolume(currentVol)
@@ -213,6 +236,20 @@ object AlarmAudioPlayer {
         } catch (_: Exception) {
         }
         focusRequest = null
+        lockedAlarmVolumeIndex = -1
+    }
+
+    fun enforceLockedVolume(context: Context) {
+        val target = lockedAlarmVolumeIndex
+        if (target <= 0) return
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val cur = am.getStreamVolume(AudioManager.STREAM_ALARM)
+            if (cur < target) {
+                am.setStreamVolume(AudioManager.STREAM_ALARM, target, 0)
+            }
+        } catch (_: Exception) {
+        }
     }
 
     private fun requestAlarmAudioFocus(context: Context, attrs: AudioAttributes) {
