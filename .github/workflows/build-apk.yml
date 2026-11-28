@@ -5,6 +5,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -47,13 +50,69 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Compute APK version metadata
+        id: version
+        run: |
+          VERSION_CODE=$((100 + ${{ github.run_number }}))
+          VERSION_NAME="1.0.${{ github.run_number }}"
+          echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Build Debug APK
         working-directory: android
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          gradle assembleDebug \
+            -PeveilVersionCode=${{ steps.version.outputs.code }} \
+            -PeveilVersionName=${{ steps.version.outputs.name }} \
+            -PeveilGithubRepo=${{ github.repository }} \
+            --no-daemon --stacktrace
 
-      - name: Upload eveil-android.apk
+      - name: Upload eveil-android.apk artifact
         uses: actions/upload-artifact@v4
         with:
           name: eveil-android-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 30
+
+      - name: Publish latest GitHub Release for in-app auto-update
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p release-assets
+          cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/eveil-latest.apk
+
+          COMMIT_MSG=$(git log -1 --pretty=%s)
+          PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+          node -e '
+            const fs = require("fs");
+            const payload = {
+              versionCode: Number(process.env.VERSION_CODE),
+              versionName: process.env.VERSION_NAME,
+              apkUrl: `https://github.com/${process.env.GITHUB_REPO}/releases/download/latest/eveil-latest.apk`,
+              publishedAt: process.argv[1],
+              notes: process.argv[2]
+            };
+            fs.writeFileSync("release-assets/version.json", JSON.stringify(payload, null, 2));
+          ' "$PUBLISHED_AT" "$COMMIT_MSG"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -f latest
+          git push origin latest --force
+
+          if gh release view latest >/dev/null 2>&1; then
+            gh release edit latest \
+              --title "Éveil v${VERSION_NAME}" \
+              --notes "Mise à jour automatique v${VERSION_NAME} — ${COMMIT_MSG}" \
+              --latest
+            gh release upload latest release-assets/eveil-latest.apk release-assets/version.json --clobber
+          else
+            gh release create latest release-assets/eveil-latest.apk release-assets/version.json \
+              --title "Éveil v${VERSION_NAME}" \
+              --notes "Mise à jour automatique v${VERSION_NAME} — ${COMMIT_MSG}" \
+              --latest
+          fi

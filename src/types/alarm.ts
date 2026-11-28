@@ -95,4 +95,4 @@ export interface PendingWakeUpCheck {
   volume: number;
 }
 
-export type AppTab = 'alarms' | 'missions' | 'tracking' | 'sounds';
+export type AppTab = 'alarms' | 'missions' | 'tracking' | 'sounds' | 'options';

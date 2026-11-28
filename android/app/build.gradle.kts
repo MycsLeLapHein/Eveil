@@ -3,6 +3,10 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val eveilVersionCode = (project.findProperty("eveilVersionCode") as String?)?.toIntOrNull() ?: 1
+val eveilVersionName = (project.findProperty("eveilVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
+val eveilGithubRepo = (project.findProperty("eveilGithubRepo") as String?)?.trim() ?: ""
+
 android {
     namespace = "com.eveil.alarm"
     compileSdk = 34
@@ -11,11 +15,32 @@ android {
         applicationId = "com.eveil.alarm"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = eveilVersionCode
+        versionName = eveilVersionName
+
+        buildConfigField("String", "GITHUB_REPO", "\"${eveilGithubRepo.replace("\"", "")}\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        getByName("debug") {
+            val sharedDebugKeystore = file("debug.keystore")
+            if (sharedDebugKeystore.exists()) {
+                storeFile = sharedDebugKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(

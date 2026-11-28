@@ -9,7 +9,7 @@ import {
   Pencil,
   Play,
   Plus,
-  Smartphone,
+  SlidersHorizontal,
   Sun,
   Volume2,
 } from 'lucide-react';
@@ -39,12 +39,15 @@ import { RingingOverlay } from './components/RingingOverlay';
 import { SleepTrackerView } from './components/SleepTrackerView';
 import { SoundCatalogView } from './components/SoundCatalogView';
 import { MissionLabView } from './components/MissionLabView';
-import { AndroidPermissionsModal } from './components/AndroidPermissionsModal';
+import { OptionsView } from './components/OptionsView';
 import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
+  AndroidUpdateStatus,
   AntiCheatConfig,
   getAndroidPermissions,
   getAndroidSystemAccent,
+  getAndroidUpdateStatus,
+  installAndroidUpdate,
   isAndroidApk,
   syncAlarmsWithAndroid,
   syncAndroidSystemBars,
@@ -58,6 +61,7 @@ const LOGS_KEY = 'eveil_sleep_logs_v1';
 const THEME_KEY = 'eveil_theme_mode_v2';
 const DEFAULT_RINGTONE_KEY = 'eveil_default_ringtone_v1';
 const ANTICHEAT_KEY = 'eveil_anticheat_v1';
+const WEB_UPDATE_KEY = 'eveil_web_update_cfg_v1';
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -110,8 +114,16 @@ export default function App() {
   // Active sleep tracking session
   const [sleepSession, setSleepSession] = useState<ActiveSleepSession | null>(null);
 
-  // Android APK permissions modal
-  const [showAndroidModal, setShowAndroidModal] = useState(false);
+  // Android APK auto-update status + web preview fallback settings
+  const [updateStatus, setUpdateStatus] = useState<AndroidUpdateStatus | null>(() =>
+    getAndroidUpdateStatus()
+  );
+  const [webUpdateCfg, setWebUpdateCfg] = useState<{ enabled: boolean; repo: string }>(() =>
+    loadJson<{ enabled: boolean; repo: string }>(WEB_UPDATE_KEY, {
+      enabled: true,
+      repo: '',
+    })
+  );
 
   // Toast notice (quiet inline feedback)
   const [notice, setNotice] = useState<string | null>(null);
@@ -198,14 +210,44 @@ export default function App() {
     );
   }, [alarms, activeSnooze]);
 
-  // Prompt missing Android overlay/exact-alarm permissions on first APK launch
+  // Prompt missing Android overlay/exact-alarm permissions on first APK launch via Options tab
   useEffect(() => {
     if (!isAndroidApk()) return;
     const status = getAndroidPermissions();
     if (status && (!status.overlay || !status.exactAlarm || !status.battery)) {
-      setShowAndroidModal(true);
+      if (!localStorage.getItem('eveil_android_onboarded_v1')) {
+        localStorage.setItem('eveil_android_onboarded_v1', '1');
+        setActiveTab('options');
+      }
     }
   }, []);
+
+  // Listen for live GitHub APK auto-update events emitted by Android MainActivity
+  useEffect(() => {
+    if (!isAndroidApk()) return;
+    const onUpdateStatus = (ev: Event) => {
+      const detail = (ev as CustomEvent<AndroidUpdateStatus>).detail;
+      if (detail) setUpdateStatus(detail);
+    };
+    const refresh = () => {
+      const latest = getAndroidUpdateStatus();
+      if (latest) setUpdateStatus(latest);
+    };
+    window.addEventListener('eveil-update-status', onUpdateStatus);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.removeEventListener('eveil-update-status', onUpdateStatus);
+      window.removeEventListener('focus', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(WEB_UPDATE_KEY, JSON.stringify(webUpdateCfg));
+    } catch {
+      // Ignore
+    }
+  }, [webUpdateCfg]);
 
   // Receive background alarm trigger from Android MainActivity over lock screen / other apps
   useEffect(() => {
@@ -575,6 +617,7 @@ export default function App() {
     { id: 'missions', label: 'Défis', icon: <Brain className="w-5 h-5" /> },
     { id: 'tracking', label: 'Suivi', icon: <Moon className="w-5 h-5" /> },
     { id: 'sounds', label: 'Sonneries', icon: <Volume2 className="w-5 h-5" /> },
+    { id: 'options', label: 'Options', icon: <SlidersHorizontal className="w-5 h-5" /> },
   ];
 
   const clockHM = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -639,6 +682,33 @@ export default function App() {
 
       {/* Main Content Workspace */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-5 sm:px-8 py-8 sm:py-12 pb-24 md:pb-16">
+        {/* Quiet inline APK auto-update progress / install bar */}
+        {updateStatus &&
+          (updateStatus.state === 'downloading' || updateStatus.state === 'ready') &&
+          activeTab !== 'options' && (
+            <div
+              role="status"
+              className="mb-8 pb-3 border-b border-[var(--accent)]/35 flex flex-wrap items-center justify-between gap-3 text-sm"
+            >
+              <span>
+                {updateStatus.state === 'downloading'
+                  ? `Téléchargement de la mise à jour v${updateStatus.latestVersionName}${
+                      updateStatus.progress > 0 ? ` (${updateStatus.progress} %)` : ''
+                    }…`
+                  : `Mise à jour v${updateStatus.latestVersionName} téléchargée et prête à installer.`}
+              </span>
+              {updateStatus.state === 'ready' && (
+                <button
+                  type="button"
+                  onClick={() => installAndroidUpdate()}
+                  className="min-h-[34px] px-3.5 rounded-md bg-[var(--accent)] text-[#FAF9F6] text-xs font-medium whitespace-nowrap"
+                >
+                  Installer maintenant
+                </button>
+              )}
+            </div>
+          )}
+
         {/* Quiet inline feedback line */}
         {notice && (
           <div
@@ -798,14 +868,6 @@ export default function App() {
                   >
                     <Download className="w-3.5 h-3.5" />
                     Exporter .html
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setShowAndroidModal(true)}
-                    className="min-h-[42px] px-3.5 rounded-md border border-black/15 dark:border-white/15 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[#C83A1E] transition-colors whitespace-nowrap"
-                  >
-                    <Smartphone className="w-3.5 h-3.5" />
-                    Anti-triche & Android
                   </button>
                 </div>
 
@@ -984,6 +1046,21 @@ export default function App() {
             }}
           />
         )}
+
+        {activeTab === 'options' && (
+          <OptionsView
+            antiCheat={antiCheat}
+            onChangeAntiCheat={(next) => {
+              setAntiCheat(next);
+              showNotice('Options de protection mises à jour.');
+            }}
+            updateStatus={updateStatus}
+            webAutoUpdate={webUpdateCfg.enabled}
+            webRepo={webUpdateCfg.repo}
+            onChangeWebAutoUpdate={(enabled, repo) => setWebUpdateCfg({ enabled, repo })}
+            onNotify={showNotice}
+          />
+        )}
       </main>
 
       {/* Mobile Fixed Bottom Thumb Navigation (<= 64px height to respect 15% mobile sticky cap) */}
@@ -991,7 +1068,7 @@ export default function App() {
         aria-label="Navigation mobile"
         className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FAF9F6]/95 dark:bg-[#141413]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10"
       >
-        <div className="grid grid-cols-4 h-16">
+        <div className="grid grid-cols-5 h-16">
           {navItems.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -1073,17 +1150,6 @@ export default function App() {
             </button>
           </div>
         </div>
-      )}
-      {/* Android APK Permissions & Anti-Cheat Modal */}
-      {showAndroidModal && (
-        <AndroidPermissionsModal
-          antiCheat={antiCheat}
-          onChangeAntiCheat={(next) => {
-            setAntiCheat(next);
-            showNotice('Options anti-triche mises à jour.');
-          }}
-          onClose={() => setShowAndroidModal(false)}
-        />
       )}
     </div>
   );
