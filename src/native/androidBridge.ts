@@ -1,4 +1,4 @@
-import { Alarm, RingtoneId } from '../types/alarm';
+import { Alarm, RingtoneId, SoundPeakEvent } from '../types/alarm';
 import { getNextOccurrence } from '../data/defaults';
 
 export interface AndroidPermissionStatus {
@@ -6,9 +6,21 @@ export interface AndroidPermissionStatus {
   exactAlarm: boolean;
   battery: boolean;
   notifications: boolean;
+  microphone?: boolean;
+  camera?: boolean;
   deviceAdmin?: boolean;
   canInstallPackages?: boolean;
   alarmVolumePercent: number;
+}
+
+export interface NativeSleepMonitorSnapshot {
+  running: boolean;
+  startedAt: number;
+  micEnabled: boolean;
+  micActive: boolean;
+  level: number;
+  soundPeaks: number;
+  soundEvents: SoundPeakEvent[];
 }
 
 export interface AntiCheatConfig {
@@ -56,6 +68,11 @@ interface EveilAndroidNative {
   requestExactAlarmPermission: () => void;
   requestIgnoreBatteryOptimization: () => void;
   requestNotificationPermission: () => void;
+  requestMicrophonePermission?: () => void;
+  requestCameraPermission?: () => void;
+  startNativeSleepMonitor?: (startedAtMs: number, micEnabled: boolean) => void;
+  stopNativeSleepMonitor?: () => void;
+  getNativeSleepMonitorJson?: () => string;
   startAlarmSound: (
     ringtoneId: string,
     volume: number,
@@ -144,6 +161,33 @@ export function requestBatteryExemption(): void {
 
 export function requestNotificationPermission(): void {
   window.EveilAndroid?.requestNotificationPermission();
+}
+
+export function requestMicrophonePermission(): void {
+  window.EveilAndroid?.requestMicrophonePermission?.();
+}
+
+export function requestCameraPermission(): void {
+  window.EveilAndroid?.requestCameraPermission?.();
+}
+
+export function startNativeSleepMonitor(startedAtMs: number, micEnabled: boolean): void {
+  window.EveilAndroid?.startNativeSleepMonitor?.(startedAtMs, micEnabled);
+}
+
+export function stopNativeSleepMonitor(): void {
+  window.EveilAndroid?.stopNativeSleepMonitor?.();
+}
+
+export function getNativeSleepMonitor(): NativeSleepMonitorSnapshot | null {
+  if (!isAndroidApk() || !window.EveilAndroid?.getNativeSleepMonitorJson) return null;
+  try {
+    return JSON.parse(
+      window.EveilAndroid.getNativeSleepMonitorJson()
+    ) as NativeSleepMonitorSnapshot;
+  } catch {
+    return null;
+  }
 }
 
 export function syncAlarmsWithAndroid(

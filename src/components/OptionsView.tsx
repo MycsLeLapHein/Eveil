@@ -13,6 +13,7 @@ import {
   requestBatteryExemption,
   requestExactAlarmPermission,
   requestInstallPackagesPermission,
+  requestMicrophonePermission,
   requestNotificationPermission,
   requestOverlayPermission,
   setAndroidAutoUpdateConfig,
@@ -179,6 +180,14 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
         'POST_NOTIFICATIONS · Maintient le service d’alarme prioritaire et les vibrations montre.',
       granted: perms?.notifications ?? false,
       action: requestNotificationPermission,
+    },
+    {
+      key: 'microphone',
+      title: 'Microphone (suivi nocturne)',
+      detail:
+        'RECORD_AUDIO · Analyse localement les pics sonores pendant la nuit même écran éteint (aucun audio envoyé).',
+      granted: perms?.microphone ?? false,
+      action: requestMicrophonePermission,
     },
     {
       key: 'install',

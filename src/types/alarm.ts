@@ -58,6 +58,11 @@ export interface AmbientSoundMeta {
   description: string;
 }
 
+export interface SoundPeakEvent {
+  time: string; // HH:MM
+  level: number; // 0..100
+}
+
 export interface SleepLogEntry {
   id: string;
   date: string; // YYYY-MM-DD
@@ -69,6 +74,7 @@ export interface SleepLogEntry {
   missionSolveSeconds: number;
   snoozeCount: number;
   soundPeaks: number; // Detected sound events during tracked sleep
+  soundEvents?: SoundPeakEvent[];
   notes?: string;
 }
 
@@ -78,6 +84,7 @@ export interface ActiveSleepSession {
   ambientSound: AmbientSoundId | null;
   micMonitoring: boolean;
   soundPeaks: number;
+  soundEvents?: SoundPeakEvent[];
 }
 
 export interface ActiveSnooze {
