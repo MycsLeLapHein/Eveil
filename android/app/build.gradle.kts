@@ -1,3 +1,5 @@
+import java.util.Base64
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -6,6 +8,14 @@ plugins {
 val eveilVersionCode = (project.findProperty("eveilVersionCode") as String?)?.toIntOrNull() ?: 1
 val eveilVersionName = (project.findProperty("eveilVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
 val eveilGithubRepo = (project.findProperty("eveilGithubRepo") as String?)?.trim() ?: ""
+
+val decodedDebugKeystore = layout.buildDirectory.file("signing/eveil-debug.keystore").get().asFile
+val base64KeystoreFile = file("debug-keystore.b64")
+if (base64KeystoreFile.exists()) {
+    decodedDebugKeystore.parentFile.mkdirs()
+    val decodedBytes = Base64.getMimeDecoder().decode(base64KeystoreFile.readText())
+    decodedDebugKeystore.writeBytes(decodedBytes)
+}
 
 android {
     namespace = "com.eveil.alarm"
@@ -27,9 +37,8 @@ android {
 
     signingConfigs {
         getByName("debug") {
-            val sharedDebugKeystore = file("debug.keystore")
-            if (sharedDebugKeystore.exists()) {
-                storeFile = sharedDebugKeystore
+            if (decodedDebugKeystore.exists()) {
+                storeFile = decodedDebugKeystore
                 storePassword = "android"
                 keyAlias = "androiddebugkey"
                 keyPassword = "android"

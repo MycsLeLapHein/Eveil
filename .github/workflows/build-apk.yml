@@ -58,6 +58,13 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
+      - name: Verify consistent debug signing keystore
+        run: |
+          test -s android/app/debug-keystore.b64
+          mkdir -p android/app/build/signing
+          base64 -d android/app/debug-keystore.b64 > android/app/build/signing/eveil-debug.keystore
+          keytool -list -keystore android/app/build/signing/eveil-debug.keystore -storepass android -alias androiddebugkey
+
       - name: Build Debug APK
         working-directory: android
         run: |
