@@ -39,6 +39,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingAlarmIdToTrigger: String? = null
+    private var pendingWebPermissionRequest: PermissionRequest? = null
     private var webReady = false
     private var startupUpdateChecked = false
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -108,11 +109,38 @@ class MainActivity : AppCompatActivity() {
 
             webChromeClient = object : WebChromeClient() {
                 override fun onPermissionRequest(request: PermissionRequest) {
-                    request.grant(request.resources)
+                    runOnUiThread {
+                        val neededAndroidPerms = mutableListOf<String>()
+                        if (request.resources.contains(PermissionRequest.RESOURCE_AUDIO_CAPTURE) &&
+                            !hasPermission(Manifest.permission.RECORD_AUDIO)
+                        ) {
+                            neededAndroidPerms.add(Manifest.permission.RECORD_AUDIO)
+                        }
+                        if (request.resources.contains(PermissionRequest.RESOURCE_VIDEO_CAPTURE) &&
+                            !hasPermission(Manifest.permission.CAMERA)
+                        ) {
+                            neededAndroidPerms.add(Manifest.permission.CAMERA)
+                        }
+                        if (neededAndroidPerms.isEmpty()) {
+                            request.grant(request.resources)
+                        } else {
+                            pendingWebPermissionRequest?.deny()
+                            pendingWebPermissionRequest = request
+                            ActivityCompat.requestPermissions(
+                                this@MainActivity,
+                                neededAndroidPerms.toTypedArray(),
+                                REQ_WEB_MEDIA_PERMS
+                            )
+                        }
+                    }
                 }
             }
 
             addJavascriptInterface(EveilAndroidBridge(), "EveilAndroid")
+        }
+
+        SleepMonitorService.setListener { json ->
+            dispatchSleepMonitorUpdate(json)
         }
 
         setContentView(webView)
@@ -154,8 +182,77 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        SleepMonitorService.setListener(null)
+        pendingWebPermissionRequest?.deny()
+        pendingWebPermissionRequest = null
         cancelBounceBack()
         super.onDestroy()
+    }
+
+    private fun hasPermission(permission: String): Boolean {
+        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+
+        if (requestCode == REQ_WEB_MEDIA_PERMS) {
+            val req = pendingWebPermissionRequest
+            pendingWebPermissionRequest = null
+            if (req != null) {
+                val grantedResources = req.resources.filter { res ->
+                    when (res) {
+                        PermissionRequest.RESOURCE_AUDIO_CAPTURE -> hasPermission(Manifest.permission.RECORD_AUDIO)
+                        PermissionRequest.RESOURCE_VIDEO_CAPTURE -> hasPermission(Manifest.permission.CAMERA)
+                        else -> true
+                    }
+                }.toTypedArray()
+                if (grantedResources.isNotEmpty()) {
+                    req.grant(grantedResources)
+                } else {
+                    req.deny()
+                }
+            }
+        }
+
+        if (requestCode == REQ_RECORD_AUDIO || requestCode == REQ_WEB_MEDIA_PERMS) {
+            val micGranted = hasPermission(Manifest.permission.RECORD_AUDIO)
+            if (webReady) {
+                runOnUiThread {
+                    if (!::webView.isInitialized) return@runOnUiThread
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('eveil-mic-permission-result', { detail: { granted: $micGranted } }));",
+                        null
+                    )
+                }
+            }
+        }
+
+        if (webReady) {
+            runOnUiThread {
+                if (!::webView.isInitialized) return@runOnUiThread
+                webView.evaluateJavascript(
+                    "window.dispatchEvent(new Event('eveil-android-permissions-updated'))",
+                    null
+                )
+            }
+        }
+    }
+
+    private fun dispatchSleepMonitorUpdate(snapshotJson: String) {
+        if (!webReady) return
+        val escaped = JSONObject.quote(snapshotJson)
+        runOnUiThread {
+            if (!::webView.isInitialized) return@runOnUiThread
+            webView.evaluateJavascript(
+                "window.dispatchEvent(new CustomEvent('eveil-sleep-monitor-update', { detail: JSON.parse($escaped) }));",
+                null
+            )
+        }
     }
 
     private fun cancelBounceBack() {
@@ -258,11 +355,10 @@ class MainActivity : AppCompatActivity() {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             val ignoringBattery = pm.isIgnoringBatteryOptimizations(packageName)
             val notifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ContextCompat.checkSelfPermission(
-                    this@MainActivity,
-                    Manifest.permission.POST_NOTIFICATIONS
-                ) == PackageManager.PERMISSION_GRANTED
+                hasPermission(Manifest.permission.POST_NOTIFICATIONS)
             } else true
+            val microphone = hasPermission(Manifest.permission.RECORD_AUDIO)
+            val camera = hasPermission(Manifest.permission.CAMERA)
             val alarmVol = AlarmAudioPlayer.getAlarmVolumePercent(this@MainActivity)
 
             return JSONObject().apply {
@@ -270,10 +366,78 @@ class MainActivity : AppCompatActivity() {
                 put("exactAlarm", canExact)
                 put("battery", ignoringBattery)
                 put("notifications", notifications)
+                put("microphone", microphone)
+                put("camera", camera)
                 put("deviceAdmin", isDeviceAdminEnabled())
                 put("canInstallPackages", AppUpdater.canInstallPackages(this@MainActivity))
                 put("alarmVolumePercent", alarmVol)
             }.toString()
+        }
+
+        @JavascriptInterface
+        fun requestMicrophonePermission() {
+            runOnUiThread {
+                if (hasPermission(Manifest.permission.RECORD_AUDIO)) {
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('eveil-mic-permission-result', { detail: { granted: true } }));",
+                        null
+                    )
+                    webView.evaluateJavascript(
+                        "window.dispatchEvent(new Event('eveil-android-permissions-updated'))",
+                        null
+                    )
+                    return@runOnUiThread
+                }
+                val prefs = getSharedPreferences("eveil_perm_prefs", Context.MODE_PRIVATE)
+                val askedBefore = prefs.getBoolean("asked_mic", false)
+                val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(
+                    this@MainActivity,
+                    Manifest.permission.RECORD_AUDIO
+                )
+                if (askedBefore && !shouldShowRationale) {
+                    val intent = Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:$packageName")
+                    ).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    startActivity(intent)
+                } else {
+                    prefs.edit().putBoolean("asked_mic", true).apply()
+                    ActivityCompat.requestPermissions(
+                        this@MainActivity,
+                        arrayOf(Manifest.permission.RECORD_AUDIO),
+                        REQ_RECORD_AUDIO
+                    )
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun requestCameraPermission() {
+            runOnUiThread {
+                if (hasPermission(Manifest.permission.CAMERA)) return@runOnUiThread
+                ActivityCompat.requestPermissions(
+                    this@MainActivity,
+                    arrayOf(Manifest.permission.CAMERA),
+                    REQ_CAMERA
+                )
+            }
+        }
+
+        @JavascriptInterface
+        fun startNativeSleepMonitor(startedAtMs: Long, micEnabled: Boolean) {
+            SleepMonitorService.start(this@MainActivity, startedAtMs, micEnabled)
+        }
+
+        @JavascriptInterface
+        fun stopNativeSleepMonitor() {
+            SleepMonitorService.stop(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun getNativeSleepMonitorJson(): String {
+            return SleepMonitorService.getSnapshotJson(this@MainActivity)
         }
 
         @JavascriptInterface
@@ -484,5 +648,12 @@ class MainActivity : AppCompatActivity() {
                 ""
             }
         }
+    }
+
+    companion object {
+        private const val REQ_NOTIFICATIONS = 1001
+        private const val REQ_RECORD_AUDIO = 1002
+        private const val REQ_CAMERA = 1003
+        private const val REQ_WEB_MEDIA_PERMS = 1004
     }
 }

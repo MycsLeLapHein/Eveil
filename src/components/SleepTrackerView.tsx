@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Mic, MicOff, Moon, Play, Plus, Square, Trash2 } from 'lucide-react';
+import { Download, Mic, MicOff, Moon, Plus, Square, Trash2 } from 'lucide-react';
 import {
   ActiveSleepSession,
   Alarm,
   AmbientSoundId,
   SleepLogEntry,
+  SoundPeakEvent,
 } from '../types/alarm';
 import {
   AMBIENT_SOUNDS,
@@ -12,13 +13,21 @@ import {
   MISSION_LABELS,
 } from '../data/defaults';
 import { soundEngine } from '../audio/soundEngine';
+import {
+  getAndroidPermissions,
+  isAndroidApk,
+  requestMicrophonePermission,
+  startNativeSleepMonitor,
+} from '../native/androidBridge';
 
 interface SleepTrackerViewProps {
   logs: SleepLogEntry[];
   alarms: Alarm[];
   activeSession: ActiveSleepSession | null;
+  nativeMicLevel: number;
+  nativeMicActive: boolean;
   onStartSession: (ambient: AmbientSoundId | null, micEnabled: boolean) => void;
-  onUpdateSessionPeaks: (peaks: number) => void;
+  onUpdateSessionPeaks: (peaks: number, events?: SoundPeakEvent[]) => void;
   onEndSession: (quality: SleepLogEntry['quality']) => void;
   onAddManualLog: (entry: SleepLogEntry) => void;
   onDeleteLog: (id: string) => void;
@@ -29,6 +38,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   logs,
   alarms,
   activeSession,
+  nativeMicLevel,
+  nativeMicActive,
   onStartSession,
   onUpdateSessionPeaks,
   onEndSession,
@@ -36,10 +47,14 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   onDeleteLog,
   onExportHtml,
 }) => {
+  const nativeMode = isAndroidApk();
   const [selectedAmbient, setSelectedAmbient] = useState<AmbientSoundId | null>('pluie-douce');
   const [ambientTimerMin, setAmbientTimerMin] = useState<number>(30);
   const [micRequested, setMicRequested] = useState(false);
-  const [micLevel, setMicLevel] = useState(0);
+  const [androidMicGranted, setAndroidMicGranted] = useState<boolean>(() =>
+    nativeMode ? Boolean(getAndroidPermissions()?.microphone) : true
+  );
+  const [webMicLevel, setWebMicLevel] = useState(0);
   const [micError, setMicError] = useState('');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [endingQuality, setEndingQuality] = useState<SleepLogEntry['quality']>('reposé');
@@ -53,13 +68,51 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
 
   const micStreamRef = useRef<MediaStream | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
-  const micRafRef = useRef<number | null>(null);
+  const micIntervalRef = useRef<number | null>(null);
   const lastPeakRef = useRef<number>(0);
   const peaksCountRef = useRef<number>(activeSession?.soundPeaks ?? 0);
+  const eventsRef = useRef<SoundPeakEvent[]>(activeSession?.soundEvents ?? []);
 
   useEffect(() => {
     peaksCountRef.current = activeSession?.soundPeaks ?? 0;
-  }, [activeSession?.soundPeaks]);
+    eventsRef.current = activeSession?.soundEvents ?? [];
+  }, [activeSession?.soundPeaks, activeSession?.soundEvents]);
+
+  // Listen for Android runtime microphone permission results
+  useEffect(() => {
+    if (!nativeMode) return;
+    const syncPerm = () => {
+      const granted = Boolean(getAndroidPermissions()?.microphone);
+      setAndroidMicGranted(granted);
+      if (granted) {
+        setMicError('');
+      }
+    };
+    const onMicResult = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ granted: boolean }>).detail;
+      const granted = Boolean(detail?.granted);
+      setAndroidMicGranted(granted);
+      if (granted) {
+        setMicError('');
+        // If a sleep session with micMonitoring is already running, immediately activate native mic capture
+        if (activeSession && activeSession.micMonitoring) {
+          startNativeSleepMonitor(activeSession.startedAt, true);
+        }
+      } else {
+        setMicError(
+          'Autorisation microphone refusée : appuyez sur « Autoriser le micro » pour activer la détection sonore.'
+        );
+      }
+    };
+    window.addEventListener('eveil-android-permissions-updated', syncPerm);
+    window.addEventListener('eveil-mic-permission-result', onMicResult);
+    window.addEventListener('focus', syncPerm);
+    return () => {
+      window.removeEventListener('eveil-android-permissions-updated', syncPerm);
+      window.removeEventListener('eveil-mic-permission-result', onMicResult);
+      window.removeEventListener('focus', syncPerm);
+    };
+  }, [nativeMode, activeSession]);
 
   // Live session elapsed timer
   useEffect(() => {
@@ -68,7 +121,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
       return;
     }
     const tick = () => {
-      setElapsedSec(Math.floor((Date.now() - activeSession.startedAt) / 1000));
+      setElapsedSec(Math.max(0, Math.floor((Date.now() - activeSession.startedAt) / 1000)));
     };
     tick();
     const id = window.setInterval(tick, 1000);
@@ -84,11 +137,11 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     return () => window.clearTimeout(timeout);
   }, [activeSession, ambientTimerMin]);
 
-  // Optional real microphone level monitoring during sleep session
-  const stopMicMonitor = () => {
-    if (micRafRef.current !== null) {
-      cancelAnimationFrame(micRafRef.current);
-      micRafRef.current = null;
+  // Web-only microphone level monitoring (Android APK uses native SleepMonitorService so it survives screen-off & tab switches)
+  const stopWebMicMonitor = () => {
+    if (micIntervalRef.current !== null) {
+      window.clearInterval(micIntervalRef.current);
+      micIntervalRef.current = null;
     }
     if (micStreamRef.current) {
       micStreamRef.current.getTracks().forEach((t) => t.stop());
@@ -98,12 +151,13 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
       void micCtxRef.current.close();
       micCtxRef.current = null;
     }
-    setMicLevel(0);
+    setWebMicLevel(0);
   };
 
   useEffect(() => {
+    if (nativeMode) return;
     if (!activeSession || !activeSession.micMonitoring) {
-      stopMicMonitor();
+      stopWebMicMonitor();
       return;
     }
     let cancelled = false;
@@ -115,8 +169,13 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
           return;
         }
         micStreamRef.current = stream;
-        const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+          await ctx.resume();
+        }
         micCtxRef.current = ctx;
         const src = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
@@ -124,7 +183,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
         src.connect(analyser);
         const data = new Uint8Array(analyser.frequencyBinCount);
 
-        const sample = () => {
+        micIntervalRef.current = window.setInterval(() => {
           if (cancelled) return;
           analyser.getByteTimeDomainData(data);
           let sum = 0;
@@ -133,17 +192,21 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             sum += v * v;
           }
           const rms = Math.sqrt(sum / data.length);
-          const level = Math.min(100, Math.round(rms * 280));
-          setMicLevel(level);
+          const level = Math.min(100, Math.round(rms * 340));
+          setWebMicLevel(level);
           const now = Date.now();
-          if (level > 42 && now - lastPeakRef.current > 4000) {
+          if (level >= 36 && now - lastPeakRef.current > 4000) {
             lastPeakRef.current = now;
             peaksCountRef.current += 1;
-            onUpdateSessionPeaks(peaksCountRef.current);
+            const time = new Date(now).toLocaleTimeString('fr-FR', {
+              hour: '2-digit',
+              minute: '2-digit',
+            });
+            const nextEvents = [{ time, level }, ...eventsRef.current].slice(0, 60);
+            eventsRef.current = nextEvents;
+            onUpdateSessionPeaks(peaksCountRef.current, nextEvents);
           }
-          micRafRef.current = requestAnimationFrame(sample);
-        };
-        sample();
+        }, 140);
       } catch {
         setMicError('Accès au microphone refusé : le suivi reste actif sans détection sonore.');
       }
@@ -151,12 +214,27 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
 
     return () => {
       cancelled = true;
-      stopMicMonitor();
+      stopWebMicMonitor();
     };
-  }, [activeSession?.startedAt, activeSession?.micMonitoring]);
+  }, [nativeMode, activeSession?.startedAt, activeSession?.micMonitoring]);
+
+  const handleToggleMicOption = (checked: boolean) => {
+    setMicRequested(checked);
+    setMicError('');
+    if (checked && nativeMode) {
+      const granted = Boolean(getAndroidPermissions()?.microphone);
+      setAndroidMicGranted(granted);
+      if (!granted) {
+        requestMicrophonePermission();
+      }
+    }
+  };
 
   const handleLaunchSleep = () => {
     setMicError('');
+    if (micRequested && nativeMode && !getAndroidPermissions()?.microphone) {
+      requestMicrophonePermission();
+    }
     if (selectedAmbient) {
       soundEngine.startAmbient(selectedAmbient, 0.42);
     }
@@ -165,7 +243,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
 
   const handleFinishSleep = () => {
     soundEngine.stopAmbient();
-    stopMicMonitor();
+    stopWebMicMonitor();
     setShowEndConfirm(false);
     onEndSession(endingQuality);
   };
@@ -223,6 +301,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   }, [elapsedSec]);
 
   const activeAlarmsCount = alarms.filter((a) => a.enabled).length;
+  const displayedMicLevel = nativeMode ? nativeMicLevel : webMicLevel;
+  const liveSoundEvents = activeSession?.soundEvents ?? [];
 
   return (
     <div className="space-y-12">
@@ -242,11 +322,13 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
           {activeSession ? (
             <div className="space-y-6 py-2">
               <div className="flex items-baseline justify-between">
-                <span className="text-xs font-medium text-[#C83A1E] dark:text-[#E25134]">
-                  Suivi en cours
-                </span>
+                <span className="text-xs font-medium text-[var(--accent)]">Suivi en cours</span>
                 <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
-                  Début {new Date(activeSession.startedAt).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}
+                  Début{' '}
+                  {new Date(activeSession.startedAt).toLocaleTimeString('fr-FR', {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}
                 </span>
               </div>
 
@@ -255,24 +337,52 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               </div>
 
               {activeSession.micMonitoring && (
-                <div className="space-y-2 pt-2 border-t border-black/8 dark:border-white/8">
+                <div className="space-y-2.5 pt-3 border-t border-black/8 dark:border-white/8">
                   <div className="flex items-center justify-between text-xs text-[#66645E] dark:text-[#9C9A92]">
-                    <span>Niveau sonore ambiant (micro)</span>
-                    <span className="font-mono-tabular">
+                    <span>
+                      {nativeMode && !androidMicGranted
+                        ? 'Microphone en attente d’autorisation'
+                        : nativeMode && nativeMicActive
+                          ? 'Micro actif (continue écran éteint)'
+                          : 'Niveau sonore ambiant (micro)'}
+                    </span>
+                    <span className="font-mono-tabular font-medium text-[#181816] dark:text-[#F4F3EF]">
                       {activeSession.soundPeaks} pic{activeSession.soundPeaks > 1 ? 's' : ''}
                     </span>
                   </div>
-                  <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
-                    <div
-                      className="h-full bg-[#C83A1E] transition-[width] duration-100"
-                      style={{ width: `${micLevel}%` }}
-                    />
-                  </div>
+
+                  {nativeMode && !androidMicGranted ? (
+                    <button
+                      type="button"
+                      onClick={() => requestMicrophonePermission()}
+                      className="min-h-[38px] px-3.5 rounded-md bg-[var(--accent)] text-[#FAF9F6] text-xs font-medium inline-flex items-center gap-1.5"
+                    >
+                      <Mic className="w-3.5 h-3.5" />
+                      Autoriser le micro
+                    </button>
+                  ) : (
+                    <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent)] transition-[width] duration-100"
+                        style={{ width: `${displayedMicLevel}%` }}
+                      />
+                    </div>
+                  )}
+
+                  {liveSoundEvents.length > 0 && (
+                    <div className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
+                      Derniers pics :{' '}
+                      {liveSoundEvents
+                        .slice(0, 5)
+                        .map((ev) => `${ev.time} (${ev.level} %)`)
+                        .join(' · ')}
+                    </div>
+                  )}
                 </div>
               )}
 
               {micError && (
-                <p className="text-xs text-[#66645E] dark:text-[#9C9A92]">{micError}</p>
+                <p className="text-xs text-[#C83A1E] dark:text-[#E25134]">{micError}</p>
               )}
 
               {!showEndConfirm ? (
@@ -280,10 +390,10 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setShowEndConfirm(true)}
-                    className="min-h-[46px] px-5 rounded-lg bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                    className="min-h-[46px] px-5 rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium inline-flex items-center gap-2 transition-opacity"
                   >
                     <Square className="w-4 h-4" />
-                    Arrêter le suivi
+                    Terminer et enregistrer
                   </button>
                   {activeSession.ambientSound && (
                     <button
@@ -318,7 +428,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                     <button
                       type="button"
                       onClick={handleFinishSleep}
-                      className="min-h-[44px] px-5 rounded-md bg-[#C83A1E] text-[#FAF9F6] text-sm font-medium"
+                      className="min-h-[44px] px-5 rounded-md bg-[var(--accent)] text-[#FAF9F6] text-sm font-medium"
                     >
                       Enregistrer la nuit
                     </button>
@@ -391,39 +501,61 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                 </div>
               )}
 
-              <label className="flex items-center justify-between gap-4 py-2 border-y border-black/8 dark:border-white/8 cursor-pointer">
-                <div className="flex items-center gap-2.5">
-                  {micRequested ? (
-                    <Mic className="w-4 h-4 text-[#C83A1E]" />
-                  ) : (
-                    <MicOff className="w-4 h-4 text-[#66645E] dark:text-[#9C9A92]" />
-                  )}
-                  <div>
-                    <div className="text-sm font-medium">Détection des pics sonores</div>
-                    <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">
-                      Analyse locale via microphone, aucun enregistrement envoyé
+              <div className="py-2.5 border-y border-black/8 dark:border-white/8 space-y-2.5">
+                <label className="flex items-center justify-between gap-4 cursor-pointer">
+                  <div className="flex items-center gap-2.5">
+                    {micRequested ? (
+                      <Mic className="w-4 h-4 text-[var(--accent)]" />
+                    ) : (
+                      <MicOff className="w-4 h-4 text-[#66645E] dark:text-[#9C9A92]" />
+                    )}
+                    <div>
+                      <div className="text-sm font-medium">Détection des pics sonores</div>
+                      <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">
+                        Analyse locale via microphone, aucun enregistrement envoyé
+                      </div>
                     </div>
                   </div>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={micRequested}
-                  onChange={(e) => setMicRequested(e.target.checked)}
-                  className="w-5 h-5 accent-[#C83A1E] cursor-pointer"
-                />
-              </label>
+                  <input
+                    type="checkbox"
+                    checked={micRequested}
+                    onChange={(e) => handleToggleMicOption(e.target.checked)}
+                    className="w-5 h-5 accent-[var(--accent)] cursor-pointer shrink-0"
+                  />
+                </label>
+
+                {micRequested && nativeMode && !androidMicGranted && (
+                  <div className="flex items-center justify-between gap-3 pl-6 pt-1 text-xs">
+                    <span className="text-[#66645E] dark:text-[#9C9A92]">
+                      Autorisation micro Android requise
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => requestMicrophonePermission()}
+                      className="min-h-[34px] px-3 rounded-md bg-[var(--accent)] text-[#FAF9F6] font-medium whitespace-nowrap"
+                    >
+                      Autoriser le micro
+                    </button>
+                  </div>
+                )}
+
+                {micError && (
+                  <p className="text-xs text-[#C83A1E] dark:text-[#E25134] pl-6">{micError}</p>
+                )}
+              </div>
 
               <div className="flex items-center justify-between gap-3 pt-1">
                 <button
                   type="button"
                   onClick={handleLaunchSleep}
-                  className="min-h-[48px] px-5 rounded-lg bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] text-sm font-medium inline-flex items-center gap-2 transition-colors"
+                  className="min-h-[48px] px-5 rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium inline-flex items-center gap-2 transition-opacity"
                 >
                   <Moon className="w-4 h-4" />
                   Démarrer la nuit
                 </button>
                 <span className="text-xs text-[#66645E] dark:text-[#9C9A92]">
-                  {activeAlarmsCount} alarme{activeAlarmsCount > 1 ? 's' : ''} armée{activeAlarmsCount > 1 ? 's' : ''}
+                  {activeAlarmsCount} alarme{activeAlarmsCount > 1 ? 's' : ''} armée
+                  {activeAlarmsCount > 1 ? 's' : ''}
                 </span>
               </div>
             </div>
@@ -442,7 +574,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             </div>
             <div>
               <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Réveils sans rappel</div>
-              <div className="font-mono-tabular text-2xl font-semibold mt-1">{stats.noSnoozeRate} %</div>
+              <div className="font-mono-tabular text-2xl font-semibold mt-1">
+                {stats.noSnoozeRate} %
+              </div>
             </div>
             <div>
               <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Temps de défi moyen</div>
@@ -452,7 +586,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             </div>
             <div>
               <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Nuits suivies</div>
-              <div className="font-mono-tabular text-2xl font-semibold mt-1">{stats.totalNights}</div>
+              <div className="font-mono-tabular text-2xl font-semibold mt-1">
+                {stats.totalNights}
+              </div>
             </div>
           </div>
 
@@ -475,7 +611,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                   role="img"
                   aria-label="Graphique des durées de sommeil des 7 dernières nuits"
                 >
-                  {/* 8h target line (y = 44 for 8h out of 10h scale) */}
+                  {/* 8h target line */}
                   <line
                     x1="12"
                     y1="48"
@@ -516,7 +652,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                           width={barWidth}
                           height={barHeight}
                           rx="3"
-                          fill={isRested ? '#C83A1E' : 'currentColor'}
+                          fill={isRested ? 'var(--accent)' : 'currentColor'}
                           fillOpacity={isRested ? 0.92 : 0.28}
                         />
                         <text
@@ -585,7 +721,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             className="p-4 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg flex flex-wrap items-end gap-4"
           >
             <div>
-              <label className="block text-xs text-[#66645E] dark:text-[#9C9A92] mb-1">Coucher</label>
+              <label className="block text-xs text-[#66645E] dark:text-[#9C9A92] mb-1">
+                Coucher
+              </label>
               <input
                 type="time"
                 value={manualBed}
@@ -594,7 +732,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs text-[#66645E] dark:text-[#9C9A92] mb-1">Réveil</label>
+              <label className="block text-xs text-[#66645E] dark:text-[#9C9A92] mb-1">
+                Réveil
+              </label>
               <input
                 type="time"
                 value={manualWake}
@@ -603,7 +743,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               />
             </div>
             <div>
-              <label className="block text-xs text-[#66645E] dark:text-[#9C9A92] mb-1">Ressenti</label>
+              <label className="block text-xs text-[#66645E] dark:text-[#9C9A92] mb-1">
+                Ressenti
+              </label>
               <select
                 value={manualQuality}
                 onChange={(e) => setManualQuality(e.target.value as SleepLogEntry['quality'])}
@@ -616,7 +758,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             </div>
             <button
               type="submit"
-              className="min-h-[40px] px-4 rounded-md bg-[#C83A1E] text-[#FAF9F6] text-xs font-medium"
+              className="min-h-[40px] px-4 rounded-md bg-[var(--accent)] text-[#FAF9F6] text-xs font-medium"
             >
               Enregistrer
             </button>
@@ -625,49 +767,67 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
 
         <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
           {logs.map((entry) => (
-            <div
-              key={entry.id}
-              className="py-3.5 flex flex-wrap items-center justify-between gap-4 text-sm"
-            >
-              <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                <span className="font-mono-tabular font-medium w-28">
-                  {new Date(`${entry.date}T12:00:00`).toLocaleDateString('fr-FR', {
-                    day: '2-digit',
-                    month: 'short',
-                  })}
-                </span>
-                <span className="font-mono-tabular text-base font-semibold">
-                  {formatDurationFrench(entry.durationMinutes)}
-                </span>
-                <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
-                  {entry.bedtime} → {entry.wakeTime}
-                </span>
+            <div key={entry.id} className="py-3.5 space-y-1.5 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                  <span className="font-mono-tabular font-medium w-28">
+                    {new Date(`${entry.date}T12:00:00`).toLocaleDateString('fr-FR', {
+                      day: '2-digit',
+                      month: 'short',
+                    })}
+                  </span>
+                  <span className="font-mono-tabular text-base font-semibold">
+                    {formatDurationFrench(entry.durationMinutes)}
+                  </span>
+                  <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
+                    {entry.bedtime} → {entry.wakeTime}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[#66645E] dark:text-[#9C9A92]">
+                  <span className="capitalize text-[#181816] dark:text-[#F4F3EF] font-medium">
+                    {entry.quality}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {MISSION_LABELS[entry.missionUsed].short}
+                    {entry.missionSolveSeconds > 0 ? ` (${entry.missionSolveSeconds} s)` : ''}
+                  </span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {entry.snoozeCount === 0
+                      ? 'Sans rappel'
+                      : `${entry.snoozeCount} rappel${entry.snoozeCount > 1 ? 's' : ''}`}
+                  </span>
+                  {entry.soundPeaks > 0 && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-[var(--accent)] font-medium font-mono-tabular">
+                        {entry.soundPeaks} pic{entry.soundPeaks > 1 ? 's' : ''} sonore
+                        {entry.soundPeaks > 1 ? 's' : ''}
+                      </span>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onDeleteLog(entry.id)}
+                    aria-label="Supprimer cette entrée"
+                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded hover:text-[var(--accent)] transition-colors"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
 
-              <div className="flex items-center gap-4 text-xs text-[#66645E] dark:text-[#9C9A92]">
-                <span className="capitalize text-[#181816] dark:text-[#F4F3EF] font-medium">
-                  {entry.quality}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {MISSION_LABELS[entry.missionUsed].short}
-                  {entry.missionSolveSeconds > 0 ? ` (${entry.missionSolveSeconds} s)` : ''}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>
-                  {entry.snoozeCount === 0
-                    ? 'Sans rappel'
-                    : `${entry.snoozeCount} rappel${entry.snoozeCount > 1 ? 's' : ''}`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => onDeleteLog(entry.id)}
-                  aria-label="Supprimer cette entrée"
-                  className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded hover:text-[#C83A1E] transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
+              {entry.soundEvents && entry.soundEvents.length > 0 && (
+                <div className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular pl-0 sm:pl-32">
+                  Pics détectés :{' '}
+                  {entry.soundEvents
+                    .slice(0, 6)
+                    .map((ev) => `${ev.time} (${ev.level} %)`)
+                    .join(' · ')}
+                </div>
+              )}
             </div>
           ))}
         </div>

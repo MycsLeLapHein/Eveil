@@ -19,6 +19,7 @@
     <!-- Garder le service d'alarme actif et résister à la veille batterie -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -78,6 +79,11 @@
             android:name=".AlarmForegroundService"
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
+
+        <service
+            android:name=".SleepMonitorService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback|microphone" />
 
         <receiver
             android:name=".EveilDeviceAdminReceiver"

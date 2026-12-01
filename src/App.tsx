@@ -22,6 +22,7 @@ import {
   PendingWakeUpCheck,
   RingtoneId,
   SleepLogEntry,
+  SoundPeakEvent,
 } from './types/alarm';
 import {
   DEFAULT_ALARMS,
@@ -47,8 +48,12 @@ import {
   getAndroidPermissions,
   getAndroidSystemAccent,
   getAndroidUpdateStatus,
+  getNativeSleepMonitor,
   installAndroidUpdate,
   isAndroidApk,
+  NativeSleepMonitorSnapshot,
+  startNativeSleepMonitor,
+  stopNativeSleepMonitor,
   syncAlarmsWithAndroid,
   syncAndroidSystemBars,
   syncAntiCheatWithAndroid,
@@ -62,6 +67,7 @@ const THEME_KEY = 'eveil_theme_mode_v2';
 const DEFAULT_RINGTONE_KEY = 'eveil_default_ringtone_v1';
 const ANTICHEAT_KEY = 'eveil_anticheat_v1';
 const WEB_UPDATE_KEY = 'eveil_web_update_cfg_v1';
+const ACTIVE_SLEEP_KEY = 'eveil_active_sleep_session_v1';
 
 function loadJson<T>(key: string, fallback: T): T {
   try {
@@ -111,8 +117,27 @@ export default function App() {
     secondsLeft: number;
   } | null>(null);
 
-  // Active sleep tracking session
-  const [sleepSession, setSleepSession] = useState<ActiveSleepSession | null>(null);
+  // Active sleep tracking session (persisted across app restarts & overnight screen-off)
+  const [sleepSession, setSleepSession] = useState<ActiveSleepSession | null>(() => {
+    const stored = loadJson<ActiveSleepSession | null>(ACTIVE_SLEEP_KEY, null);
+    const nativeSnap = getNativeSleepMonitor();
+    if (nativeSnap && nativeSnap.running && nativeSnap.startedAt > 0) {
+      return {
+        startedAt: stored?.startedAt ?? nativeSnap.startedAt,
+        targetWakeTime: stored?.targetWakeTime ?? null,
+        ambientSound: stored?.ambientSound ?? null,
+        micMonitoring: stored?.micMonitoring ?? nativeSnap.micEnabled,
+        soundPeaks: Math.max(stored?.soundPeaks ?? 0, nativeSnap.soundPeaks ?? 0),
+        soundEvents:
+          nativeSnap.soundEvents && nativeSnap.soundEvents.length > 0
+            ? nativeSnap.soundEvents
+            : (stored?.soundEvents ?? []),
+      };
+    }
+    return stored;
+  });
+  const [nativeMicLevel, setNativeMicLevel] = useState(0);
+  const [nativeMicActive, setNativeMicActive] = useState(false);
 
   // Android APK auto-update status + web preview fallback settings
   const [updateStatus, setUpdateStatus] = useState<AndroidUpdateStatus | null>(() =>
@@ -248,6 +273,72 @@ export default function App() {
       // Ignore
     }
   }, [webUpdateCfg]);
+
+  // Persist active sleep session so it is never lost across screen locks, tab switches, or WebView reloads
+  useEffect(() => {
+    try {
+      if (sleepSession) {
+        localStorage.setItem(ACTIVE_SLEEP_KEY, JSON.stringify(sleepSession));
+      } else {
+        localStorage.removeItem(ACTIVE_SLEEP_KEY);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [sleepSession]);
+
+  // Sync live microphone amplitude & overnight sound peaks from native Android SleepMonitorService
+  useEffect(() => {
+    if (!isAndroidApk()) return;
+    const applySnapshot = (snap: NativeSleepMonitorSnapshot | null) => {
+      if (!snap) return;
+      setNativeMicLevel(snap.level ?? 0);
+      setNativeMicActive(Boolean(snap.micActive));
+      if (snap.running && snap.startedAt > 0) {
+        setSleepSession((prev) => {
+          if (!prev) {
+            return {
+              startedAt: snap.startedAt,
+              targetWakeTime: null,
+              ambientSound: null,
+              micMonitoring: snap.micEnabled,
+              soundPeaks: snap.soundPeaks ?? 0,
+              soundEvents: snap.soundEvents ?? [],
+            };
+          }
+          const nextPeaks = Math.max(prev.soundPeaks, snap.soundPeaks ?? 0);
+          const nextEvents =
+            snap.soundEvents && snap.soundEvents.length > 0
+              ? snap.soundEvents
+              : (prev.soundEvents ?? []);
+          if (
+            nextPeaks === prev.soundPeaks &&
+            nextEvents.length === (prev.soundEvents?.length ?? 0)
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            soundPeaks: nextPeaks,
+            soundEvents: nextEvents,
+          };
+        });
+      }
+    };
+    const onNativeUpdate = (ev: Event) => {
+      applySnapshot((ev as CustomEvent<NativeSleepMonitorSnapshot>).detail);
+    };
+    const onFocusSync = () => {
+      applySnapshot(getNativeSleepMonitor());
+    };
+    onFocusSync();
+    window.addEventListener('eveil-sleep-monitor-update', onNativeUpdate);
+    window.addEventListener('focus', onFocusSync);
+    return () => {
+      window.removeEventListener('eveil-sleep-monitor-update', onNativeUpdate);
+      window.removeEventListener('focus', onFocusSync);
+    };
+  }, []);
 
   // Receive background alarm trigger from Android MainActivity over lock screen / other apps
   useEffect(() => {
@@ -465,6 +556,16 @@ export default function App() {
 
     // Log wake-up into sleep tracking history if a real sleep session was running or real alarm
     if (sleepSession) {
+      const nativeSnap = getNativeSleepMonitor();
+      const finalPeaks = Math.max(sleepSession.soundPeaks, nativeSnap?.soundPeaks ?? 0);
+      const finalEvents =
+        nativeSnap?.soundEvents && nativeSnap.soundEvents.length > 0
+          ? nativeSnap.soundEvents
+          : (sleepSession.soundEvents ?? []);
+      stopNativeSleepMonitor();
+      setNativeMicLevel(0);
+      setNativeMicActive(false);
+
       const start = new Date(sleepSession.startedAt);
       const end = new Date();
       const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60_000));
@@ -478,7 +579,8 @@ export default function App() {
         missionUsed: alarm.mission,
         missionSolveSeconds: solveSeconds,
         snoozeCount,
-        soundPeaks: sleepSession.soundPeaks,
+        soundPeaks: finalPeaks,
+        soundEvents: finalEvents,
       };
       setSleepLogs((prev) => [newLog, ...prev]);
       setSleepSession(null);
@@ -575,18 +677,31 @@ export default function App() {
 
   // Sleep session handlers
   const handleStartSleepSession = (ambient: AmbientSoundId | null, micEnabled: boolean) => {
+    const startedAt = Date.now();
     setSleepSession({
-      startedAt: Date.now(),
+      startedAt,
       targetWakeTime: nextAlarmInfo?.alarm.time ?? null,
       ambientSound: ambient,
       micMonitoring: micEnabled,
       soundPeaks: 0,
+      soundEvents: [],
     });
+    startNativeSleepMonitor(startedAt, micEnabled);
     showNotice('Mode suivi nocturne démarré.');
   };
 
   const handleEndSleepSession = (quality: SleepLogEntry['quality']) => {
     if (!sleepSession) return;
+    const nativeSnap = getNativeSleepMonitor();
+    const finalPeaks = Math.max(sleepSession.soundPeaks, nativeSnap?.soundPeaks ?? 0);
+    const finalEvents: SoundPeakEvent[] =
+      nativeSnap?.soundEvents && nativeSnap.soundEvents.length > 0
+        ? nativeSnap.soundEvents
+        : (sleepSession.soundEvents ?? []);
+    stopNativeSleepMonitor();
+    setNativeMicLevel(0);
+    setNativeMicActive(false);
+
     const start = new Date(sleepSession.startedAt);
     const end = new Date();
     const durationMinutes = Math.max(1, Math.round((end.getTime() - start.getTime()) / 60_000));
@@ -600,7 +715,8 @@ export default function App() {
       missionUsed: 'none',
       missionSolveSeconds: 0,
       snoozeCount: 0,
-      soundPeaks: sleepSession.soundPeaks,
+      soundPeaks: finalPeaks,
+      soundEvents: finalEvents,
     };
     setSleepLogs((prev) => [entry, ...prev]);
     setSleepSession(null);
@@ -1020,9 +1136,19 @@ export default function App() {
             logs={sleepLogs}
             alarms={alarms}
             activeSession={sleepSession}
+            nativeMicLevel={nativeMicLevel}
+            nativeMicActive={nativeMicActive}
             onStartSession={handleStartSleepSession}
-            onUpdateSessionPeaks={(peaks) =>
-              setSleepSession((prev) => (prev ? { ...prev, soundPeaks: peaks } : null))
+            onUpdateSessionPeaks={(peaks, events) =>
+              setSleepSession((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      soundPeaks: peaks,
+                      soundEvents: events ?? prev.soundEvents,
+                    }
+                  : null
+              )
             }
             onEndSession={handleEndSleepSession}
             onAddManualLog={(entry) => {
