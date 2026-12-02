@@ -657,7 +657,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             return (
               <div
                 key={clip.id}
-                className="py-2.5 flex items-center justify-between gap-3"
+                className={`py-2.5 flex items-center justify-between gap-3 transition-colors ${
+                  isPlaying ? 'bg-[var(--accent-soft)] -mx-2 px-2 rounded-md' : ''
+                }`}
               >
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <button
@@ -671,7 +673,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                     className={`min-w-[38px] min-h-[38px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
                       isPlaying
                         ? 'bg-[var(--accent)] text-[#FAF9F6]'
-                        : 'border border-black/15 dark:border-white/15 hover:border-[var(--accent)]'
+                        : 'border border-[var(--accent-border)] text-[var(--accent)] hover:bg-[var(--accent-soft)]'
                     }`}
                   >
                     {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
@@ -721,10 +723,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                         return (
                           <span
                             key={idx}
-                            className={`flex-1 rounded-full transition-colors duration-100 ${
-                              filled
-                                ? 'bg-[var(--accent)]'
-                                : 'bg-[#181816]/20 dark:bg-[#F4F3EF]/22'
+                            className={`flex-1 rounded-full transition-opacity duration-100 bg-[var(--accent)] ${
+                              filled ? 'opacity-100' : 'opacity-25'
                             }`}
                             style={{ height: `${barH}%` }}
                           />
@@ -882,7 +882,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                         onClick={() => setEndingQuality(q)}
                         className={`min-h-[42px] rounded-md text-xs font-medium capitalize transition-colors ${
                           endingQuality === q
-                            ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                            ? 'bg-[var(--accent)] text-[#FAF9F6]'
                             : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
                         }`}
                       >
@@ -920,10 +920,18 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setSelectedAmbient(null)}
-                    className={`min-h-[42px] px-3 rounded-md text-left text-xs font-medium transition-colors ${
+                    style={
                       selectedAmbient === null
-                        ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
-                        : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
+                        ? {
+                            backgroundColor: 'var(--accent-soft)',
+                            borderColor: 'var(--accent)',
+                          }
+                        : undefined
+                    }
+                    className={`min-h-[42px] px-3 rounded-md text-left text-xs font-medium border transition-colors ${
+                      selectedAmbient === null
+                        ? 'text-[var(--accent)]'
+                        : 'border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
                     }`}
                   >
                     Silence complet
@@ -933,10 +941,18 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                       key={s.id}
                       type="button"
                       onClick={() => setSelectedAmbient(s.id)}
-                      className={`min-h-[42px] px-3 rounded-md text-left text-xs font-medium transition-colors ${
+                      style={
                         selectedAmbient === s.id
-                          ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
-                          : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
+                          ? {
+                              backgroundColor: 'var(--accent-soft)',
+                              borderColor: 'var(--accent)',
+                            }
+                          : undefined
+                      }
+                      className={`min-h-[42px] px-3 rounded-md text-left text-xs font-medium border transition-colors ${
+                        selectedAmbient === s.id
+                          ? 'text-[var(--accent)]'
+                          : 'border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
                       }`}
                     >
                       {s.name}
@@ -954,9 +970,9 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                         key={m}
                         type="button"
                         onClick={() => setAmbientTimerMin(m)}
-                        className={`px-2.5 py-1 rounded font-medium ${
+                        className={`px-2.5 py-1 rounded font-medium transition-colors ${
                           ambientTimerMin === m
-                            ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                            ? 'bg-[var(--accent)] text-[#FAF9F6]'
                             : 'border border-black/10 dark:border-white/10 text-[#66645E] dark:text-[#9C9A92]'
                         }`}
                       >
@@ -1036,7 +1052,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 pb-6 border-b border-black/10 dark:border-white/10">
             <div>
               <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Durée moyenne</div>
-              <div className="font-mono-tabular text-2xl font-semibold mt-1">
+              <div className="font-mono-tabular text-2xl font-semibold mt-1 text-[var(--accent)]">
                 {formatDurationFrench(stats.avgMin)}
               </div>
             </div>
@@ -1084,8 +1100,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                     y1="48"
                     x2="548"
                     y2="48"
-                    stroke="currentColor"
-                    strokeOpacity="0.22"
+                    stroke="var(--accent)"
+                    strokeOpacity="0.34"
                     strokeDasharray="4 4"
                     strokeWidth="1"
                   />
@@ -1109,7 +1125,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                     const shortDay = new Date(`${entry.date}T12:00:00`).toLocaleDateString('fr-FR', {
                       weekday: 'short',
                     });
-                    const isRested = entry.quality === 'reposé';
+                    const barOpacity =
+                      entry.quality === 'reposé' ? 0.94 : entry.quality === 'correct' ? 0.48 : 0.24;
 
                     return (
                       <g key={entry.id}>
@@ -1119,8 +1136,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                           width={barWidth}
                           height={barHeight}
                           rx="3"
-                          fill={isRested ? 'var(--accent)' : 'currentColor'}
-                          fillOpacity={isRested ? 0.92 : 0.28}
+                          fill="var(--accent)"
+                          fillOpacity={barOpacity}
                         />
                         <text
                           x={x + barWidth / 2}

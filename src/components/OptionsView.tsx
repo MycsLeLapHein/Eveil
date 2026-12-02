@@ -225,15 +225,6 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   const currentPaletteMeta =
     ACCENT_PALETTES.find((p) => p.id === accentPalette) ?? ACCENT_PALETTES[0];
 
-  const paletteGroups: {
-    id: 'classique' | 'homme' | 'femme';
-    title: string;
-  }[] = [
-    { id: 'classique', title: 'Classique' },
-    { id: 'homme', title: 'Homme' },
-    { id: 'femme', title: 'Femme' },
-  ];
-
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
       {/* Left Column (4 cols): Editorial Anchor & Live Runtime Summary */}
@@ -246,14 +237,18 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
             Options
           </h1>
           <p className="text-sm text-[#66645E] dark:text-[#9C9A92] leading-relaxed">
-            Personnalisez le thème et les couleurs, verrouillez vos alarmes et gérez les mises à jour automatiques.
+            Personnalisez le thème et la teinte de l’interface, verrouillez vos alarmes et gérez les mises à jour automatiques.
           </p>
         </div>
 
         <div className="border-t border-black/10 dark:border-white/10 pt-5 space-y-3 text-xs">
           <div className="flex items-center justify-between">
             <span className="text-[#66645E] dark:text-[#9C9A92]">Thème & couleur</span>
-            <span className="font-medium">
+            <span className="font-medium inline-flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-full inline-block shrink-0"
+                style={{ backgroundColor: 'var(--accent)' }}
+              />
               {themeMode === 'light' ? 'Clair' : themeMode === 'dark' ? 'Sombre' : 'Auto'} ·{' '}
               {currentPaletteMeta.label}
             </span>
@@ -307,7 +302,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               <div
                 role="group"
                 aria-label="Choix du thème"
-                className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#F2F0EA] dark:bg-[#1D1C1A] max-w-md"
+                className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[var(--bg-subtle)] max-w-md"
               >
                 {(
                   [
@@ -325,7 +320,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
                       aria-pressed={selected}
                       className={`min-h-[42px] px-3 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
                         selected
-                          ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                          ? 'bg-[var(--accent)] text-[#FAF9F6]'
                           : 'text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF]'
                       }`}
                     >
@@ -337,50 +332,46 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               </div>
             </div>
 
-            {/* Couleurs d'accent : Classique, Homme (2), Femme (2) */}
+            {/* Couleurs harmonisées (sans étiquette de genre) */}
             <div className="py-5 space-y-4">
               <div>
-                <div className="text-base font-medium">Couleur d’accent</div>
+                <div className="text-base font-medium">Palette de couleurs</div>
                 <p className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
-                  Appliquée au cadran horloger, aux interrupteurs et aux boutons principaux.
+                  Harmonise subtilement le fond, les surfaces, le cadran horloger, les graphiques et les contrôles actifs.
                 </p>
               </div>
 
-              <div className="space-y-4">
-                {paletteGroups.map((group) => {
-                  const items = ACCENT_PALETTES.filter((p) => p.group === group.id);
+              <div className="flex flex-wrap items-center gap-2.5">
+                {ACCENT_PALETTES.map((palette) => {
+                  const selected = accentPalette === palette.id;
                   return (
-                    <div key={group.id} className="space-y-2">
-                      <span className="block text-[11px] font-medium uppercase tracking-wider text-[#66645E] dark:text-[#9C9A92]">
-                        {group.title}
+                    <button
+                      key={palette.id}
+                      type="button"
+                      onClick={() => onChangeAccentPalette(palette.id)}
+                      aria-pressed={selected}
+                      style={
+                        selected
+                          ? {
+                              backgroundColor: 'var(--accent-soft)',
+                              borderColor: 'var(--accent)',
+                            }
+                          : undefined
+                      }
+                      className={`min-h-[44px] px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2.5 transition-colors ${
+                        selected
+                          ? 'text-[#181816] dark:text-[#F4F3EF]'
+                          : 'border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92] hover:border-black/30 dark:hover:border-white/30'
+                      }`}
+                    >
+                      <span
+                        className="w-4 h-4 rounded-full shrink-0 flex items-center justify-center ring-2 ring-black/5 dark:ring-white/10"
+                        style={{ backgroundColor: palette.dark.accent }}
+                      >
+                        {selected && <Check className="w-2.5 h-2.5 text-[#FAF9F6]" />}
                       </span>
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {items.map((palette) => {
-                          const selected = accentPalette === palette.id;
-                          return (
-                            <button
-                              key={palette.id}
-                              type="button"
-                              onClick={() => onChangeAccentPalette(palette.id)}
-                              aria-pressed={selected}
-                              className={`min-h-[42px] px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2.5 transition-colors ${
-                                selected
-                                  ? 'border-[var(--accent)] text-[#181816] dark:text-[#F4F3EF]'
-                                  : 'border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92] hover:border-black/30 dark:hover:border-white/30'
-                              }`}
-                            >
-                              <span
-                                className="w-4 h-4 rounded-full shrink-0 flex items-center justify-center"
-                                style={{ backgroundColor: palette.darkHex }}
-                              >
-                                {selected && <Check className="w-2.5 h-2.5 text-[#FAF9F6]" />}
-                              </span>
-                              <span>{palette.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
+                      <span>{palette.label}</span>
+                    </button>
                   );
                 })}
               </div>
