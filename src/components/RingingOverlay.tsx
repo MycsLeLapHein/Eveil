@@ -71,7 +71,7 @@ export const RingingOverlay: React.FC<RingingOverlayProps> = ({
         {/* Left 5 cols: Time & Alarm Context */}
         <div className="lg:col-span-5 space-y-6">
           <div className="flex items-center justify-between gap-3 border-b border-black/10 dark:border-white/10 pb-4">
-            <span className="text-sm font-medium text-[#C83A1E] dark:text-[#E25134]">
+            <span className="text-sm font-medium text-[var(--accent)]">
               Alarme en cours
             </span>
             {preventVolumeDown ? (

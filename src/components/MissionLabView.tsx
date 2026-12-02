@@ -120,12 +120,12 @@ export const MissionLabView: React.FC<MissionLabViewProps> = ({ defaultRingtone 
             type="checkbox"
             checked={withSound}
             onChange={(e) => setWithSound(e.target.checked)}
-            className="w-5 h-5 accent-[#C83A1E] cursor-pointer"
+            className="w-5 h-5 accent-[var(--accent)] cursor-pointer"
           />
         </label>
 
         {lastResult && (
-          <p className="text-sm font-medium text-[#C83A1E] dark:text-[#E25134]">{lastResult}</p>
+          <p className="text-sm font-medium text-[var(--accent)]">{lastResult}</p>
         )}
       </aside>
 
@@ -156,7 +156,7 @@ export const MissionLabView: React.FC<MissionLabViewProps> = ({ defaultRingtone 
             <button
               type="button"
               onClick={() => startPractice(item.id)}
-              className="min-h-[44px] px-4 rounded-md border border-black/15 dark:border-white/15 hover:border-[#C83A1E] hover:text-[#C83A1E] dark:hover:text-[#E25134] text-sm font-medium whitespace-nowrap shrink-0 transition-colors self-start sm:self-center"
+              className="min-h-[44px] px-4 rounded-md border border-black/15 dark:border-white/15 hover:border-[var(--accent)] hover:text-[var(--accent)] text-sm font-medium whitespace-nowrap shrink-0 transition-colors self-start sm:self-center"
             >
               Essayer ce défi
             </button>
