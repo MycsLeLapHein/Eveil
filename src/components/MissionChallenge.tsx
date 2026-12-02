@@ -126,7 +126,7 @@ const ClassicHoldMission: React.FC<{ onComplete: () => void; practiceMode: boole
         onMouseLeave={stopHold}
         onTouchStart={startHold}
         onTouchEnd={stopHold}
-        className="relative w-full min-h-[56px] overflow-hidden rounded-lg bg-[#C83A1E] text-[#FAF9F6] font-medium text-base tracking-tight select-none transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C83A1E]"
+        className="relative w-full min-h-[56px] overflow-hidden rounded-lg bg-[var(--accent)] text-[#FAF9F6] font-medium text-base tracking-tight select-none transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
         <span
           className="absolute inset-y-0 left-0 bg-black/25 transition-[width] duration-75"
@@ -214,10 +214,10 @@ const MathMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () => v
             }}
             placeholder="Votre réponse"
             autoFocus
-            className="w-full max-w-[240px] mx-auto block text-center font-mono-tabular text-2xl py-2.5 px-4 bg-transparent border-b-2 border-[#181816]/30 dark:border-[#F4F3EF]/30 focus:border-[#C83A1E] outline-none transition-colors"
+            className="w-full max-w-[240px] mx-auto block text-center font-mono-tabular text-2xl py-2.5 px-4 bg-transparent border-b-2 border-[#181816]/30 dark:border-[#F4F3EF]/30 focus:border-[var(--accent)] outline-none transition-colors"
           />
           {errorMsg && (
-            <p className="mt-2 text-xs font-medium text-[#C83A1E] dark:text-[#F0694D]" role="alert">
+            <p className="mt-2 text-xs font-medium text-[var(--accent)]" role="alert">
               {errorMsg}
             </p>
           )}
@@ -239,7 +239,7 @@ const MathMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () => v
 
       <button
         type="submit"
-        className="w-full min-h-[48px] rounded-lg bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] font-medium text-sm transition-colors"
+        className="w-full min-h-[48px] rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] font-medium text-sm transition-opacity"
       >
         Valider le calcul
       </button>
@@ -336,7 +336,7 @@ const MemoryMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () =>
                 isWrong
                   ? 'bg-[#181816] dark:bg-[#F4F3EF] border-transparent scale-95'
                   : highlighted
-                  ? 'bg-[#C83A1E] border-[#C83A1E]'
+                  ? 'bg-[var(--accent)] border-[var(--accent)]'
                   : 'bg-[#F2F0EA] dark:bg-[#22211F] border-black/10 dark:border-white/10 hover:border-black/30 dark:hover:border-white/30'
               }`}
             />
@@ -414,7 +414,7 @@ const ShakeMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () => 
         <div className="font-mono-tabular text-6xl font-semibold tracking-tight">{goal - count}</div>
         <div className="w-full h-1.5 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
           <div
-            className="h-full bg-[#C83A1E] transition-[width] duration-100"
+            className="h-full bg-[var(--accent)] transition-[width] duration-100"
             style={{ width: `${pct}%` }}
           />
         </div>
@@ -423,7 +423,7 @@ const ShakeMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () => 
       <button
         type="button"
         onClick={registerPulse}
-        className="w-full min-h-[60px] rounded-lg bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] font-medium text-base inline-flex items-center justify-center gap-2.5 active:scale-[0.97] transition-transform select-none"
+        className="w-full min-h-[60px] rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] font-medium text-base inline-flex items-center justify-center gap-2.5 active:scale-[0.97] transition-all select-none"
       >
         <Smartphone className="w-5 h-5" />
         Impulsion manuelle ({pct}%)
@@ -477,11 +477,11 @@ const TypingMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () =>
             setTyped(e.target.value);
           }}
           placeholder="Recopiez la phrase ci-dessus…"
-          className="w-full rounded-md border border-black/15 dark:border-white/15 bg-transparent p-3 text-base focus:border-[#C83A1E] outline-none resize-none"
+          className="w-full rounded-md border border-black/15 dark:border-white/15 bg-transparent p-3 text-base focus:border-[var(--accent)] outline-none resize-none"
           autoFocus
         />
         {error && (
-          <p className="mt-1.5 text-xs font-medium text-[#C83A1E] dark:text-[#F0694D]" role="alert">
+          <p className="mt-1.5 text-xs font-medium text-[var(--accent)]" role="alert">
             {error}
           </p>
         )}
@@ -489,7 +489,7 @@ const TypingMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () =>
 
       <button
         type="submit"
-        className="w-full min-h-[48px] rounded-lg bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] font-medium text-sm transition-colors"
+        className="w-full min-h-[48px] rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] font-medium text-sm transition-opacity"
       >
         Confirmer la phrase
       </button>
@@ -569,7 +569,7 @@ const PhotoCheckpointMission: React.FC<{ difficulty: MissionDifficulty; onComple
           <button
             type="button"
             onClick={handleCapture}
-            className="w-full min-h-[48px] rounded-lg bg-[#C83A1E] text-[#FAF9F6] font-medium text-sm inline-flex items-center justify-center gap-2"
+            className="w-full min-h-[48px] rounded-lg bg-[var(--accent)] text-[#FAF9F6] font-medium text-sm inline-flex items-center justify-center gap-2"
           >
             <Check className="w-4 h-4" />
             Capturer le point de passage
@@ -608,17 +608,17 @@ const PhotoCheckpointMission: React.FC<{ difficulty: MissionDifficulty; onComple
                   setCodeInput(e.target.value);
                 }}
                 placeholder={checkpoint.code}
-                className="flex-1 min-h-[44px] rounded-md border border-black/15 dark:border-white/15 bg-transparent px-3 font-mono-tabular text-sm uppercase focus:border-[#C83A1E] outline-none"
+                className="flex-1 min-h-[44px] rounded-md border border-black/15 dark:border-white/15 bg-transparent px-3 font-mono-tabular text-sm uppercase focus:border-[var(--accent)] outline-none"
               />
               <button
                 type="submit"
-                className="min-h-[44px] px-4 rounded-md bg-[#C83A1E] text-[#FAF9F6] text-sm font-medium whitespace-nowrap shrink-0"
+                className="min-h-[44px] px-4 rounded-md bg-[var(--accent)] text-[#FAF9F6] text-sm font-medium whitespace-nowrap shrink-0"
               >
                 Valider
               </button>
             </div>
             {error && (
-              <p className="text-xs font-medium text-[#C83A1E] dark:text-[#F0694D]" role="alert">
+              <p className="text-xs font-medium text-[var(--accent)]" role="alert">
                 {error}
               </p>
             )}

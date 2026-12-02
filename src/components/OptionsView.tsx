@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Download, RefreshCw, Shield, Smartphone, Watch } from 'lucide-react';
+import {
+  Check,
+  Download,
+  Monitor,
+  Moon,
+  Palette,
+  RefreshCw,
+  Shield,
+  Smartphone,
+  Sun,
+  Watch,
+} from 'lucide-react';
 import {
   AndroidPermissionStatus,
   AndroidUpdateStatus,
@@ -19,8 +30,13 @@ import {
   setAndroidAutoUpdateConfig,
   testNativeWatchVibration,
 } from '../native/androidBridge';
+import { ACCENT_PALETTES, AccentPaletteId, ThemeMode } from '../data/themes';
 
 interface OptionsViewProps {
+  themeMode: ThemeMode;
+  onChangeThemeMode: (mode: ThemeMode) => void;
+  accentPalette: AccentPaletteId;
+  onChangeAccentPalette: (palette: AccentPaletteId) => void;
   antiCheat: AntiCheatConfig;
   onChangeAntiCheat: (next: AntiCheatConfig) => void;
   updateStatus: AndroidUpdateStatus | null;
@@ -58,6 +74,10 @@ const SwitchControl: React.FC<SwitchControlProps> = ({ checked, onChange, label,
 );
 
 export const OptionsView: React.FC<OptionsViewProps> = ({
+  themeMode,
+  onChangeThemeMode,
+  accentPalette,
+  onChangeAccentPalette,
   antiCheat,
   onChangeAntiCheat,
   updateStatus,
@@ -185,7 +205,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
       key: 'microphone',
       title: 'Microphone (suivi nocturne)',
       detail:
-        'RECORD_AUDIO · Analyse localement les pics sonores pendant la nuit même écran éteint (aucun audio envoyé).',
+        'RECORD_AUDIO · Enregistre localement les bruits et paroles nocturnes même écran éteint.',
       granted: perms?.microphone ?? false,
       action: requestMicrophonePermission,
     },
@@ -202,6 +222,18 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   const isCheckingOrDownloading =
     updateStatus?.state === 'checking' || updateStatus?.state === 'downloading';
 
+  const currentPaletteMeta =
+    ACCENT_PALETTES.find((p) => p.id === accentPalette) ?? ACCENT_PALETTES[0];
+
+  const paletteGroups: {
+    id: 'classique' | 'homme' | 'femme';
+    title: string;
+  }[] = [
+    { id: 'classique', title: 'Classique' },
+    { id: 'homme', title: 'Homme' },
+    { id: 'femme', title: 'Femme' },
+  ];
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
       {/* Left Column (4 cols): Editorial Anchor & Live Runtime Summary */}
@@ -214,15 +246,16 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
             Options
           </h1>
           <p className="text-sm text-[#66645E] dark:text-[#9C9A92] leading-relaxed">
-            Verrouillez le volume et l’application pendant vos alarmes, et gardez votre APK à jour automatiquement depuis GitHub.
+            Personnalisez le thème et les couleurs, verrouillez vos alarmes et gérez les mises à jour automatiques.
           </p>
         </div>
 
         <div className="border-t border-black/10 dark:border-white/10 pt-5 space-y-3 text-xs">
           <div className="flex items-center justify-between">
-            <span className="text-[#66645E] dark:text-[#9C9A92]">Environnement</span>
+            <span className="text-[#66645E] dark:text-[#9C9A92]">Thème & couleur</span>
             <span className="font-medium">
-              {nativeMode ? 'Android natif (.apk)' : 'Navigateur web'}
+              {themeMode === 'light' ? 'Clair' : themeMode === 'dark' ? 'Sombre' : 'Auto'} ·{' '}
+              {currentPaletteMeta.label}
             </span>
           </div>
           <div className="flex items-center justify-between">
@@ -255,14 +288,113 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
 
       {/* Right Column (8 cols): Clean Ruled Sections */}
       <div className="lg:col-span-8 space-y-12">
-        {/* SECTION 1: Anti-Cheat Protections */}
+        {/* SECTION 1: Apparence & Couleurs (Clair / Sombre / Auto + 2 Homme + 2 Femme) */}
+        <section className="space-y-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
+            <Palette className="w-4 h-4" />
+            Apparence & thèmes
+          </div>
+
+          <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
+            {/* Mode Clair / Sombre / Auto */}
+            <div className="py-5 space-y-3">
+              <div>
+                <div className="text-base font-medium">Mode d’affichage</div>
+                <p className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
+                  Choisissez entre clair, sombre ou synchronisation automatique avec votre téléphone.
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label="Choix du thème"
+                className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-[#F2F0EA] dark:bg-[#1D1C1A] max-w-md"
+              >
+                {(
+                  [
+                    { id: 'light', label: 'Clair', icon: <Sun className="w-4 h-4" /> },
+                    { id: 'dark', label: 'Sombre', icon: <Moon className="w-4 h-4" /> },
+                    { id: 'system', label: 'Auto', icon: <Monitor className="w-4 h-4" /> },
+                  ] as const
+                ).map((opt) => {
+                  const selected = themeMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => onChangeThemeMode(opt.id)}
+                      aria-pressed={selected}
+                      className={`min-h-[42px] px-3 rounded-md text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
+                        selected
+                          ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                          : 'text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF]'
+                      }`}
+                    >
+                      {opt.icon}
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Couleurs d'accent : Classique, Homme (2), Femme (2) */}
+            <div className="py-5 space-y-4">
+              <div>
+                <div className="text-base font-medium">Couleur d’accent</div>
+                <p className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
+                  Appliquée au cadran horloger, aux interrupteurs et aux boutons principaux.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                {paletteGroups.map((group) => {
+                  const items = ACCENT_PALETTES.filter((p) => p.group === group.id);
+                  return (
+                    <div key={group.id} className="space-y-2">
+                      <span className="block text-[11px] font-medium uppercase tracking-wider text-[#66645E] dark:text-[#9C9A92]">
+                        {group.title}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        {items.map((palette) => {
+                          const selected = accentPalette === palette.id;
+                          return (
+                            <button
+                              key={palette.id}
+                              type="button"
+                              onClick={() => onChangeAccentPalette(palette.id)}
+                              aria-pressed={selected}
+                              className={`min-h-[42px] px-3.5 rounded-lg border text-xs font-medium inline-flex items-center gap-2.5 transition-colors ${
+                                selected
+                                  ? 'border-[var(--accent)] text-[#181816] dark:text-[#F4F3EF]'
+                                  : 'border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92] hover:border-black/30 dark:hover:border-white/30'
+                              }`}
+                            >
+                              <span
+                                className="w-4 h-4 rounded-full shrink-0 flex items-center justify-center"
+                                style={{ backgroundColor: palette.darkHex }}
+                              >
+                                {selected && <Check className="w-2.5 h-2.5 text-[#FAF9F6]" />}
+                              </span>
+                              <span>{palette.label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2: Anti-Cheat Protections */}
         <section className="space-y-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
             <Shield className="w-4 h-4" />
             Protection pendant la sonnerie
           </div>
           <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
-            {/* Option 1: Prevent volume down */}
             <div className="py-5 flex items-center justify-between gap-6">
               <div className="min-w-0 space-y-1">
                 <div className="text-base font-medium">Empêcher de baisser le son</div>
@@ -282,7 +414,6 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               />
             </div>
 
-            {/* Option 2: Prevent app exit */}
             <div className="py-5 flex items-center justify-between gap-6">
               <div className="min-w-0 space-y-1">
                 <div className="text-base font-medium">Empêcher de quitter l’application</div>
@@ -302,7 +433,6 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               />
             </div>
 
-            {/* Option 3: Prevent uninstall / disable */}
             <div className="py-5 flex items-center justify-between gap-6">
               <div className="min-w-0 space-y-1">
                 <div className="text-base font-medium">
@@ -334,7 +464,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
           </div>
         </section>
 
-        {/* SECTION 2: Automatic GitHub APK Updates */}
+        {/* SECTION 3: Automatic GitHub APK Updates */}
         <section className="space-y-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
             <Download className="w-4 h-4" />
@@ -400,14 +530,13 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
                 </div>
               </div>
 
-              {/* Live progress bar & message */}
               {nativeMode && updateStatus && updateStatus.message && (
                 <div className="space-y-2 pt-1">
                   <div className="flex items-center justify-between gap-4 text-xs">
                     <span
                       className={
                         updateStatus.state === 'error'
-                          ? 'text-[#C83A1E] dark:text-[#E25134]'
+                          ? 'text-[var(--accent)]'
                           : 'text-[#66645E] dark:text-[#9C9A92]'
                       }
                     >
@@ -438,16 +567,16 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
 
               {!nativeMode && (
                 <p className="text-xs text-[#66645E] dark:text-[#9C9A92]">
-                  Chaque push sur GitHub publie automatiquement le fichier{' '}
+                  Chaque push sur GitHub publie automatiquement{' '}
                   <code className="font-mono-tabular">eveil-latest.apk</code> dans la release{' '}
-                  <code className="font-mono-tabular">latest</code> avec la même signature, ce qui permet aux téléphones déjà équipés de l’APK de se mettre à jour directement sans désinstaller.
+                  <code className="font-mono-tabular">latest</code> avec la même signature pour des mises à jour directes sans désinstaller.
                 </p>
               )}
             </div>
           </div>
         </section>
 
-        {/* SECTION 3: Android Permissions & Smartwatch Relay */}
+        {/* SECTION 4: Android Permissions & Smartwatch Relay */}
         <section className="space-y-4">
           <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
             <Smartphone className="w-4 h-4" />
@@ -486,7 +615,6 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               </div>
             ))}
 
-            {/* Smartwatch vibration test row */}
             <div className="py-5 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="inline-flex items-center gap-2 text-sm font-medium">

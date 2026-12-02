@@ -39,7 +39,11 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
           ctx.clearRect(0, 0, w, h);
 
           ctx.lineWidth = 2;
-          ctx.strokeStyle = playingRingtone || playingAmbient ? '#C83A1E' : 'rgba(130, 128, 120, 0.35)';
+          const accentColor =
+            getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() ||
+            '#C83A1E';
+          ctx.strokeStyle =
+            playingRingtone || playingAmbient ? accentColor : 'rgba(130, 128, 120, 0.35)';
           ctx.beginPath();
 
           if (analyser && (playingRingtone || playingAmbient)) {
@@ -173,8 +177,8 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
                       aria-label={isPlaying ? `Arrêter ${r.name}` : `Écouter ${r.name}`}
                       className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center border transition-colors shrink-0 ${
                         isPlaying
-                          ? 'bg-[#C83A1E] border-[#C83A1E] text-[#FAF9F6]'
-                          : 'border-black/15 dark:border-white/15 hover:border-[#C83A1E]'
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-[#FAF9F6]'
+                          : 'border-black/15 dark:border-white/15 hover:border-[var(--accent)]'
                       }`}
                     >
                       {isPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-4 h-4 ml-0.5" />}
@@ -192,7 +196,7 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
                     onClick={() => onSetDefaultRingtone(r.id)}
                     className={`min-h-[40px] px-3.5 rounded-md text-xs font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors ${
                       isDefault
-                        ? 'text-[#C83A1E] dark:text-[#E25134]'
+                        ? 'text-[var(--accent)]'
                         : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF]'
                     }`}
                   >
@@ -228,8 +232,8 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
                       aria-label={isPlaying ? `Arrêter ${a.name}` : `Écouter ${a.name}`}
                       className={`min-w-[44px] min-h-[44px] rounded-full flex items-center justify-center border transition-colors shrink-0 ${
                         isPlaying
-                          ? 'bg-[#C83A1E] border-[#C83A1E] text-[#FAF9F6]'
-                          : 'border-black/15 dark:border-white/15 hover:border-[#C83A1E]'
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-[#FAF9F6]'
+                          : 'border-black/15 dark:border-white/15 hover:border-[var(--accent)]'
                       }`}
                     >
                       {isPlaying ? <Square className="w-3.5 h-3.5" /> : <Play className="w-4 h-4 ml-0.5" />}

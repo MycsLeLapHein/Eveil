@@ -65,6 +65,24 @@ function formatSecCompact(sec: number): string {
   return m > 0 ? `${m}m ${r.toString().padStart(2, '0')}s` : `${r} s`;
 }
 
+function getClipWaveformBars(clipId: string, peakLevel: number, count = 28): number[] {
+  let seed = 2166136261;
+  for (let i = 0; i < clipId.length; i++) {
+    seed ^= clipId.charCodeAt(i);
+    seed = Math.imul(seed, 16777619);
+  }
+  const peakBoost = Math.min(1, Math.max(0.42, peakLevel / 85));
+  const bars: number[] = [];
+  for (let i = 0; i < count; i++) {
+    seed = Math.imul(seed ^ (i * 2654435761), 1597334677);
+    const rand = ((seed >>> 0) % 1000) / 1000;
+    const envelope = Math.sin(((i + 0.5) / count) * Math.PI);
+    const h = Math.round(18 + (0.28 + 0.72 * envelope) * rand * 82 * peakBoost);
+    bars.push(Math.min(100, Math.max(16, h)));
+  }
+  return bars;
+}
+
 export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   logs,
   alarms,
@@ -680,11 +698,38 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="w-full h-1 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
-                      <div
-                        className="h-full bg-[var(--accent)] transition-[width] duration-150"
-                        style={{ width: `${pct}%` }}
-                      />
+                    <div
+                      onClick={(e) => {
+                        if (!isPlaying || !audioElRef.current || playDuration <= 0) {
+                          playSingleClip(clip);
+                          return;
+                        }
+                        const rect = e.currentTarget.getBoundingClientRect();
+                        const ratio = Math.min(
+                          1,
+                          Math.max(0, (e.clientX - rect.left) / Math.max(1, rect.width))
+                        );
+                        audioElRef.current.currentTime = ratio * playDuration;
+                        setPlayCurrentTime(ratio * playDuration);
+                      }}
+                      title="Cliquer pour écouter ou avancer dans l’extrait"
+                      className="h-6 flex items-center gap-[2.5px] cursor-pointer pt-0.5"
+                    >
+                      {getClipWaveformBars(clip.id, clip.peakLevel).map((barH, idx, arr) => {
+                        const barPos = ((idx + 1) / arr.length) * 100;
+                        const filled = isPlaying && barPos <= pct;
+                        return (
+                          <span
+                            key={idx}
+                            className={`flex-1 rounded-full transition-colors duration-100 ${
+                              filled
+                                ? 'bg-[var(--accent)]'
+                                : 'bg-[#181816]/20 dark:bg-[#F4F3EF]/22'
+                            }`}
+                            style={{ height: `${barH}%` }}
+                          />
+                        );
+                      })}
                     </div>
                   </div>
                 </div>
@@ -803,7 +848,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               )}
 
               {micError && (
-                <p className="text-xs text-[#C83A1E] dark:text-[#E25134]">{micError}</p>
+                <p className="text-xs text-[var(--accent)]">{micError}</p>
               )}
 
               {!showEndConfirm ? (
@@ -963,7 +1008,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                 )}
 
                 {micError && (
-                  <p className="text-xs text-[#C83A1E] dark:text-[#E25134] pl-6">{micError}</p>
+                  <p className="text-xs text-[var(--accent)] pl-6">{micError}</p>
                 )}
               </div>
 

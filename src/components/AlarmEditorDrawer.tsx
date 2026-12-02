@@ -124,7 +124,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
               <button
                 type="button"
                 onClick={setInOneMinute}
-                className="text-xs font-medium text-[#C83A1E] dark:text-[#E25134] underline underline-offset-4 hover:opacity-80"
+                className="text-xs font-medium text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
               >
                 Régler dans +1 min
               </button>
@@ -137,7 +137,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                 value={hoursStr}
                 onChange={(e) => updateTime(Number(e.target.value || 0), Number(minutesStr))}
                 aria-label="Heures"
-                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg border border-black/10 dark:border-white/10 focus:border-[#C83A1E] outline-none"
+                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
               />
               <span className="font-mono-tabular text-4xl text-[#66645E] dark:text-[#9C9A92]">:</span>
               <input
@@ -147,7 +147,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                 value={minutesStr}
                 onChange={(e) => updateTime(Number(hoursStr), Number(e.target.value || 0))}
                 aria-label="Minutes"
-                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg border border-black/10 dark:border-white/10 focus:border-[#C83A1E] outline-none"
+                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
               />
             </div>
           </section>
@@ -163,7 +163,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
               value={draft.label}
               onChange={(e) => setDraft({ ...draft, label: e.target.value })}
               placeholder="Ex. Réveil travail, Sport, Train…"
-              className="w-full min-h-[44px] px-3.5 rounded-md bg-transparent border border-black/15 dark:border-white/15 focus:border-[#C83A1E] outline-none text-sm"
+              className="w-full min-h-[44px] px-3.5 rounded-md bg-transparent border border-black/15 dark:border-white/15 focus:border-[var(--accent)] outline-none text-sm"
             />
           </section>
 
@@ -248,7 +248,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                     <span
                       className={`mt-1 w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
                         selected
-                          ? 'border-[#C83A1E] bg-[#C83A1E]'
+                          ? 'border-[var(--accent)] bg-[var(--accent)]'
                           : 'border-black/25 dark:border-white/25'
                       }`}
                     >
@@ -310,10 +310,10 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                       type="button"
                       onClick={() => togglePreview(r.id)}
                       aria-label={playing ? `Arrêter ${r.name}` : `Écouter ${r.name}`}
-                      className="min-w-[40px] min-h-[40px] rounded-md border border-black/12 dark:border-white/12 flex items-center justify-center hover:border-[#C83A1E] transition-colors shrink-0"
+                      className="min-w-[40px] min-h-[40px] rounded-md border border-black/12 dark:border-white/12 flex items-center justify-center hover:border-[var(--accent)] transition-colors shrink-0"
                     >
                       {playing ? (
-                        <Square className="w-3.5 h-3.5 text-[#C83A1E]" />
+                        <Square className="w-3.5 h-3.5 text-[var(--accent)]" />
                       ) : (
                         <Play className="w-3.5 h-3.5" />
                       )}
@@ -348,7 +348,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                   type="checkbox"
                   checked={draft.crescendo}
                   onChange={(e) => setDraft({ ...draft, crescendo: e.target.checked })}
-                  className="w-5 h-5 accent-[#C83A1E] cursor-pointer"
+                  className="w-5 h-5 accent-[var(--accent)] cursor-pointer"
                 />
               </label>
 
@@ -363,7 +363,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                   type="checkbox"
                   checked={draft.watchVibration ?? true}
                   onChange={(e) => setDraft({ ...draft, watchVibration: e.target.checked })}
-                  className="w-5 h-5 accent-[#C83A1E] cursor-pointer"
+                  className="w-5 h-5 accent-[var(--accent)] cursor-pointer"
                 />
               </label>
             </div>
@@ -424,7 +424,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                   type="checkbox"
                   checked={draft.wakeUpCheck}
                   onChange={(e) => setDraft({ ...draft, wakeUpCheck: e.target.checked })}
-                  className="w-5 h-5 accent-[#C83A1E] cursor-pointer"
+                  className="w-5 h-5 accent-[var(--accent)] cursor-pointer"
                 />
               </label>
 
@@ -462,7 +462,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                 soundEngine.stopRingtone();
                 onDelete(draft.id);
               }}
-              className="min-h-[44px] px-3.5 rounded-md text-xs font-medium text-[#C83A1E] hover:bg-[#C83A1E]/10 inline-flex items-center gap-1.5 transition-colors"
+              className="min-h-[44px] px-3.5 rounded-md text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10 inline-flex items-center gap-1.5 transition-colors"
             >
               <Trash2 className="w-4 h-4" />
               Supprimer
@@ -482,7 +482,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
             <button
               type="submit"
               form="alarm-editor-form"
-              className="min-h-[44px] px-5 rounded-md bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] text-sm font-medium transition-colors"
+              className="min-h-[44px] px-5 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium transition-opacity"
             >
               Enregistrer
             </button>

@@ -4,13 +4,11 @@ import {
   Brain,
   Check,
   Download,
-  Monitor,
   Moon,
   Pencil,
   Play,
   Plus,
   SlidersHorizontal,
-  Sun,
   Volume2,
 } from 'lucide-react';
 import {
@@ -42,6 +40,8 @@ import { SleepTrackerView } from './components/SleepTrackerView';
 import { SoundCatalogView } from './components/SoundCatalogView';
 import { MissionLabView } from './components/MissionLabView';
 import { OptionsView } from './components/OptionsView';
+import { CircularClockDial } from './components/CircularClockDial';
+import { ACCENT_PALETTES, AccentPaletteId, resolveAccentHex, ThemeMode } from './data/themes';
 import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
   AndroidUpdateStatus,
@@ -63,11 +63,10 @@ import {
 } from './native/androidBridge';
 import { getMondayWeekKey, partitionCurrentWeekLogs } from './utils/weekRetention';
 
-type ThemeMode = 'light' | 'dark' | 'system';
-
 const ALARMS_KEY = 'eveil_alarms_v1';
 const LOGS_KEY = 'eveil_sleep_logs_v1';
 const THEME_KEY = 'eveil_theme_mode_v2';
+const ACCENT_KEY = 'eveil_accent_palette_v1';
 const DEFAULT_RINGTONE_KEY = 'eveil_default_ringtone_v1';
 const ANTICHEAT_KEY = 'eveil_anticheat_v1';
 const WEB_UPDATE_KEY = 'eveil_web_update_cfg_v1';
@@ -87,6 +86,9 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('alarms');
   const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
     loadJson<ThemeMode>(THEME_KEY, 'system')
+  );
+  const [accentPalette, setAccentPalette] = useState<AccentPaletteId>(() =>
+    loadJson<AccentPaletteId>(ACCENT_KEY, 'vermillon')
   );
   const [alarms, setAlarms] = useState<Alarm[]>(() => loadJson<Alarm[]>(ALARMS_KEY, DEFAULT_ALARMS));
   const [sleepLogs, setSleepLogs] = useState<SleepLogEntry[]>(() => {
@@ -166,7 +168,7 @@ export default function App() {
   const lastTriggeredStampRef = useRef<string>('');
   const muteRestoreTimerRef = useRef<number | null>(null);
 
-  // Sync theme mode (Clair / Sombre / Système) with OS prefers-color-scheme & Android system bars/accent
+  // Sync theme mode (Clair / Sombre / Auto) & chosen accent palette with OS & Android system bars
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -181,19 +183,19 @@ export default function App() {
         metaTheme.setAttribute('content', isDark ? '#141413' : '#FAF9F6');
       }
 
-      // Sync Android status/nav bars & optional Android 12+ Material You system color
+      // Sync Android status/nav bars & apply chosen accent palette
       syncAndroidSystemBars(isDark);
-      const nativeAccent = themeMode === 'system' ? getAndroidSystemAccent(isDark) : null;
-      if (nativeAccent) {
-        root.style.setProperty('--accent', nativeAccent);
-      } else {
-        root.style.removeProperty('--accent');
-      }
+      const accentHex =
+        accentPalette === 'vermillon' && themeMode === 'system'
+          ? (getAndroidSystemAccent(isDark) ?? resolveAccentHex('vermillon', isDark))
+          : resolveAccentHex(accentPalette, isDark);
+      root.style.setProperty('--accent', accentHex);
     };
 
     applyTheme();
     try {
       localStorage.setItem(THEME_KEY, JSON.stringify(themeMode));
+      localStorage.setItem(ACCENT_KEY, JSON.stringify(accentPalette));
     } catch {
       // Ignore storage quota errors
     }
@@ -202,7 +204,7 @@ export default function App() {
       media.addEventListener('change', applyTheme);
       return () => media.removeEventListener('change', applyTheme);
     }
-  }, [themeMode]);
+  }, [themeMode, accentPalette]);
 
   useEffect(() => {
     try {
@@ -833,14 +835,6 @@ export default function App() {
     { id: 'options', label: 'Options', icon: <SlidersHorizontal className="w-5 h-5" /> },
   ];
 
-  const clockHM = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  const clockSec = now.getSeconds().toString().padStart(2, '0');
-  const dateFrench = now.toLocaleDateString('fr-FR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  });
-
   return (
     <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#181816] dark:bg-[#141413] dark:text-[#F4F3EF] transition-colors duration-200">
       {/* Top Bar Contract: Exactly 3 zones (Wordmark — 4 Nav Links — 1 Primary Action) */}
@@ -879,12 +873,20 @@ export default function App() {
             })}
           </nav>
 
-          {/* Zone 3: Single Primary Action CTA */}
+          {/* Zone 3: Single Primary Action CTA (compact round + on mobile, labelled on desktop) */}
           <div className="shrink-0">
             <button
               type="button"
               onClick={openNewAlarm}
-              className="min-h-[42px] px-4 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity duration-150"
+              aria-label="Nouvelle alarme"
+              className="sm:hidden w-10 h-10 rounded-full bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] inline-flex items-center justify-center transition-opacity duration-150"
+            >
+              <Plus className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={openNewAlarm}
+              className="hidden sm:inline-flex min-h-[42px] px-4 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium items-center gap-1.5 whitespace-nowrap shrink-0 transition-opacity duration-150"
             >
               <Plus className="w-4 h-4" />
               Nouvelle alarme
@@ -926,7 +928,7 @@ export default function App() {
         {notice && (
           <div
             role="status"
-            className="mb-8 pb-3 border-b border-[#C83A1E]/30 flex items-center justify-between gap-4 text-sm"
+            className="mb-8 pb-3 border-b border-[var(--accent)]/30 flex items-center justify-between gap-4 text-sm"
           >
             <span>{notice}</span>
             <button
@@ -941,136 +943,55 @@ export default function App() {
 
         {activeTab === 'alarms' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-start">
-            {/* Left 40% (5 cols): Live Horological Clock & Control Anchor */}
-            <aside className="lg:col-span-5 space-y-8 lg:sticky lg:top-24">
-              <div className="space-y-3">
-                <p className="text-sm capitalize text-[#66645E] dark:text-[#9C9A92]">
-                  {dateFrench}
-                </p>
-                <div className="flex items-baseline gap-2">
-                  <span className="font-mono-tabular text-6xl sm:text-7xl xl:text-[5.25rem] font-semibold tracking-tight leading-none">
-                    {clockHM}
-                  </span>
-                  <span className="font-mono-tabular text-2xl sm:text-3xl text-[#66645E] dark:text-[#9C9A92]">
-                    {clockSec}
-                  </span>
-                </div>
-              </div>
+            {/* Left 40% (5 cols): Circular Horological Clock & Quick Controls */}
+            <aside className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
+              <CircularClockDial
+                now={now}
+                nextAlarmInfo={nextAlarmInfo}
+                activeSnooze={activeSnooze}
+                onCancelSnooze={() => {
+                  setActiveSnooze(null);
+                  showNotice('Rappel annulé.');
+                }}
+              />
 
-              {/* Next Alarm Countdown */}
-              <div className="border-t border-black/10 dark:border-white/10 pt-5 space-y-2">
-                {activeSnooze ? (
-                  <div className="space-y-2">
-                    <div className="text-xs font-medium text-[#C83A1E] dark:text-[#E25134]">
-                      Rappel actif · {activeSnooze.alarmLabel}
-                    </div>
-                    <p className="text-base font-medium font-mono-tabular">
-                      Reprise {formatCountdownFrench(new Date(activeSnooze.resumeAt), now)}
-                    </p>
+              {pendingCheck && (
+                <div className="pt-4 border-t border-black/10 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="text-[var(--accent)] font-medium">
+                    Vérification de réveil{' '}
+                    {formatCountdownFrench(new Date(pendingCheck.checkAt), now)}
+                  </span>
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => {
-                        setActiveSnooze(null);
-                        showNotice('Rappel annulé.');
+                        const triggered = pendingCheck;
+                        setPendingCheck(null);
+                        soundEngine.playCheckChime();
+                        setWakeCheckModal({ check: triggered, secondsLeft: 60 });
                       }}
-                      className="text-xs underline underline-offset-4 text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF]"
+                      className="underline underline-offset-4 text-[#181816] dark:text-[#F4F3EF]"
                     >
-                      Annuler le rappel
+                      Vérifier maintenant
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingCheck(null)}
+                      className="underline underline-offset-4 text-[#66645E] dark:text-[#9C9A92]"
+                    >
+                      Annuler
                     </button>
                   </div>
-                ) : nextAlarmInfo ? (
-                  <div className="space-y-1">
-                    <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Prochain réveil</div>
-                    <div className="text-lg font-medium">
-                      <span className="font-mono-tabular font-semibold">
-                        {nextAlarmInfo.alarm.time}
-                      </span>{' '}
-                      · {nextAlarmInfo.alarm.label}
-                    </div>
-                    <div className="text-sm text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
-                      Sonne {formatCountdownFrench(nextAlarmInfo.date, now)}
-                    </div>
-                  </div>
-                ) : (
-                  <p className="text-sm text-[#66645E] dark:text-[#9C9A92]">
-                    Aucune alarme active pour le moment.
-                  </p>
-                )}
-
-                {pendingCheck && (
-                  <div className="pt-3 mt-3 border-t border-black/8 dark:border-white/8 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="text-[#C83A1E] dark:text-[#E25134] font-medium">
-                      Vérification de réveil {formatCountdownFrench(new Date(pendingCheck.checkAt), now)}
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const triggered = pendingCheck;
-                          setPendingCheck(null);
-                          soundEngine.playCheckChime();
-                          setWakeCheckModal({ check: triggered, secondsLeft: 60 });
-                        }}
-                        className="underline underline-offset-4 text-[#181816] dark:text-[#F4F3EF]"
-                      >
-                        Vérifier maintenant
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingCheck(null)}
-                        className="underline underline-offset-4 text-[#66645E] dark:text-[#9C9A92]"
-                      >
-                        Annuler
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Workspace Controls (Theme 3-way, Quick +1 min, Export, Android APK) */}
-              <div className="border-t border-black/10 dark:border-white/10 pt-5 space-y-4">
-                <div className="space-y-2">
-                  <span className="block text-xs text-[#66645E] dark:text-[#9C9A92]">
-                    Apparence
-                  </span>
-                  <div
-                    role="group"
-                    aria-label="Choix du thème"
-                    className="grid grid-cols-3 gap-1 p-1 rounded-md bg-[#F2F0EA] dark:bg-[#1D1C1A]"
-                  >
-                    {(
-                      [
-                        { id: 'light', label: 'Clair', icon: <Sun className="w-3.5 h-3.5" /> },
-                        { id: 'dark', label: 'Sombre', icon: <Moon className="w-3.5 h-3.5" /> },
-                        { id: 'system', label: 'Système', icon: <Monitor className="w-3.5 h-3.5" /> },
-                      ] as const
-                    ).map((opt) => {
-                      const selected = themeMode === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setThemeMode(opt.id)}
-                          aria-pressed={selected}
-                          className={`min-h-[38px] px-2.5 rounded text-xs font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors ${
-                            selected
-                              ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
-                              : 'text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF]'
-                          }`}
-                        >
-                          {opt.icon}
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
+              )}
 
-                <div className="flex flex-wrap items-center gap-2.5">
+              {/* Compact Quick Actions below dial (Themes moved to Options) */}
+              <div className="border-t border-black/10 dark:border-white/10 pt-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5">
                   <button
                     type="button"
                     onClick={createQuickOneMinAlarm}
-                    className="min-h-[42px] px-3.5 rounded-md border border-black/15 dark:border-white/15 text-xs font-medium hover:border-[#C83A1E] transition-colors whitespace-nowrap"
+                    className="min-h-[42px] px-3.5 rounded-md border border-black/15 dark:border-white/15 text-xs font-medium hover:border-[var(--accent)] transition-colors whitespace-nowrap"
                   >
                     Alarme rapide +1 min
                   </button>
@@ -1085,12 +1006,12 @@ export default function App() {
                 </div>
 
                 {sleepSession && (
-                  <div className="pt-2 text-xs text-[#66645E] dark:text-[#9C9A92] flex items-center justify-between">
+                  <div className="pt-1 text-xs text-[#66645E] dark:text-[#9C9A92] flex items-center justify-between">
                     <span>Suivi nocturne en cours</span>
                     <button
                       type="button"
                       onClick={() => setActiveTab('tracking')}
-                      className="text-[#C83A1E] dark:text-[#E25134] underline underline-offset-4 font-medium"
+                      className="text-[var(--accent)] underline underline-offset-4 font-medium"
                     >
                       Ouvrir le suivi
                     </button>
@@ -1118,7 +1039,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={openNewAlarm}
-                    className="min-h-[44px] px-5 rounded-md bg-[#C83A1E] text-[#FAF9F6] text-sm font-medium"
+                    className="min-h-[44px] px-5 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium transition-opacity"
                   >
                     Créer une alarme
                   </button>
@@ -1146,7 +1067,7 @@ export default function App() {
                           className="flex-1 min-w-0 cursor-pointer group"
                         >
                           <div className="flex items-baseline gap-3.5">
-                            <span className="font-mono-tabular text-4xl sm:text-[2.65rem] font-semibold tracking-tight leading-none group-hover:text-[#C83A1E] dark:group-hover:text-[#E25134] transition-colors">
+                            <span className="font-mono-tabular text-4xl sm:text-[2.65rem] font-semibold tracking-tight leading-none group-hover:text-[var(--accent)] transition-colors">
                               {alarm.time}
                             </span>
                             <span className="text-base font-medium truncate">
@@ -1183,7 +1104,7 @@ export default function App() {
                             type="button"
                             onClick={() => launchAlarm(alarm, 0, true)}
                             title="Déclencher maintenant pour tester la sonnerie et le défi"
-                            className="min-h-[42px] px-3 rounded-md border border-black/12 dark:border-white/12 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[#C83A1E] hover:text-[#C83A1E] dark:hover:text-[#E25134] transition-colors whitespace-nowrap"
+                            className="min-h-[42px] px-3 rounded-md border border-black/12 dark:border-white/12 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
                           >
                             <Play className="w-3.5 h-3.5" />
                             Tester
@@ -1279,6 +1200,18 @@ export default function App() {
 
         {activeTab === 'options' && (
           <OptionsView
+            themeMode={themeMode}
+            onChangeThemeMode={(mode) => {
+              setThemeMode(mode);
+              const label = mode === 'light' ? 'Clair' : mode === 'dark' ? 'Sombre' : 'Auto';
+              showNotice(`Thème « ${label} » appliqué.`);
+            }}
+            accentPalette={accentPalette}
+            onChangeAccentPalette={(palette) => {
+              setAccentPalette(palette);
+              const meta = ACCENT_PALETTES.find((p) => p.id === palette);
+              if (meta) showNotice(`Couleur « ${meta.label} » appliquée.`);
+            }}
             antiCheat={antiCheat}
             onChangeAntiCheat={(next) => {
               setAntiCheat(next);
@@ -1354,7 +1287,7 @@ export default function App() {
           aria-label="Vérification de réveil"
         >
           <div className="w-full max-w-md rounded-xl bg-[#FAF9F6] dark:bg-[#141413] text-[#181816] dark:text-[#F4F3EF] border border-black/12 dark:border-white/12 p-7 space-y-5">
-            <div className="text-xs font-medium text-[#C83A1E] dark:text-[#E25134]">
+            <div className="text-xs font-medium text-[var(--accent)]">
               Vérification de réveil · {wakeCheckModal.check.alarmLabel}
             </div>
             <h2 className="font-display text-2xl font-semibold text-balance">
@@ -1373,7 +1306,7 @@ export default function App() {
                 setWakeCheckModal(null);
                 showNotice('Réveil confirmé. Bonne journée.');
               }}
-              className="w-full min-h-[50px] rounded-lg bg-[#C83A1E] hover:bg-[#B03118] text-[#FAF9F6] text-sm font-medium inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[50px] rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium inline-flex items-center justify-center gap-2 transition-opacity"
             >
               <Check className="w-4 h-4" />
               Oui, je suis debout
