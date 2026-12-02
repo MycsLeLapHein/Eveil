@@ -21,6 +21,7 @@ import {
   AppTab,
   PendingWakeUpCheck,
   RingtoneId,
+  SleepAudioClip,
   SleepLogEntry,
   SoundPeakEvent,
 } from './types/alarm';
@@ -45,6 +46,7 @@ import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
   AndroidUpdateStatus,
   AntiCheatConfig,
+  deleteNativeSleepClip,
   getAndroidPermissions,
   getAndroidSystemAccent,
   getAndroidUpdateStatus,
@@ -52,12 +54,14 @@ import {
   installAndroidUpdate,
   isAndroidApk,
   NativeSleepMonitorSnapshot,
+  purgeExpiredSleepClips,
   startNativeSleepMonitor,
   stopNativeSleepMonitor,
   syncAlarmsWithAndroid,
   syncAndroidSystemBars,
   syncAntiCheatWithAndroid,
 } from './native/androidBridge';
+import { getMondayWeekKey, partitionCurrentWeekLogs } from './utils/weekRetention';
 
 type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -85,9 +89,11 @@ export default function App() {
     loadJson<ThemeMode>(THEME_KEY, 'system')
   );
   const [alarms, setAlarms] = useState<Alarm[]>(() => loadJson<Alarm[]>(ALARMS_KEY, DEFAULT_ALARMS));
-  const [sleepLogs, setSleepLogs] = useState<SleepLogEntry[]>(() =>
-    loadJson<SleepLogEntry[]>(LOGS_KEY, DEFAULT_SLEEP_LOGS)
-  );
+  const [sleepLogs, setSleepLogs] = useState<SleepLogEntry[]>(() => {
+    const raw = loadJson<SleepLogEntry[]>(LOGS_KEY, DEFAULT_SLEEP_LOGS);
+    const { kept } = partitionCurrentWeekLogs(raw);
+    return kept;
+  });
   const [defaultRingtone, setDefaultRingtone] = useState<RingtoneId>(() =>
     loadJson<RingtoneId>(DEFAULT_RINGTONE_KEY, 'aube-carillon')
   );
@@ -132,6 +138,10 @@ export default function App() {
           nativeSnap.soundEvents && nativeSnap.soundEvents.length > 0
             ? nativeSnap.soundEvents
             : (stored?.soundEvents ?? []),
+        audioClips:
+          nativeSnap.audioClips && nativeSnap.audioClips.length > 0
+            ? nativeSnap.audioClips
+            : (stored?.audioClips ?? []),
       };
     }
     return stored;
@@ -287,7 +297,31 @@ export default function App() {
     }
   }, [sleepSession]);
 
-  // Sync live microphone amplitude & overnight sound peaks from native Android SleepMonitorService
+  // Automatic Monday purge: keep only Monday -> Sunday recordings, delete previous week on Monday
+  useEffect(() => {
+    const runWeeklyPurge = () => {
+      purgeExpiredSleepClips();
+      setSleepLogs((prev) => {
+        const { kept, expired } = partitionCurrentWeekLogs(prev);
+        if (expired.length === 0) return prev;
+        expired.forEach((log) => {
+          log.audioClips?.forEach((c) => {
+            if (c.relativePath) deleteNativeSleepClip(c.relativePath);
+          });
+        });
+        return kept;
+      });
+    };
+    runWeeklyPurge();
+    const interval = window.setInterval(runWeeklyPurge, 60 * 60_000);
+    window.addEventListener('focus', runWeeklyPurge);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', runWeeklyPurge);
+    };
+  }, []);
+
+  // Sync live microphone amplitude, peaks & recorded WAV clips from native Android SleepMonitorService
   useEffect(() => {
     if (!isAndroidApk()) return;
     const applySnapshot = (snap: NativeSleepMonitorSnapshot | null) => {
@@ -304,6 +338,7 @@ export default function App() {
               micMonitoring: snap.micEnabled,
               soundPeaks: snap.soundPeaks ?? 0,
               soundEvents: snap.soundEvents ?? [],
+              audioClips: snap.audioClips ?? [],
             };
           }
           const nextPeaks = Math.max(prev.soundPeaks, snap.soundPeaks ?? 0);
@@ -311,9 +346,22 @@ export default function App() {
             snap.soundEvents && snap.soundEvents.length > 0
               ? snap.soundEvents
               : (prev.soundEvents ?? []);
+          const savedMap = new Map(
+            (prev.audioClips ?? []).map((c) => [c.id, { savedToPhone: c.savedToPhone, savedLocation: c.savedLocation }])
+          );
+          const nextClips: SleepAudioClip[] =
+            snap.audioClips && snap.audioClips.length > 0
+              ? snap.audioClips.map((c) => ({
+                  ...c,
+                  savedToPhone: c.savedToPhone || savedMap.get(c.id)?.savedToPhone,
+                  savedLocation: c.savedLocation || savedMap.get(c.id)?.savedLocation,
+                }))
+              : (prev.audioClips ?? []);
+
           if (
             nextPeaks === prev.soundPeaks &&
-            nextEvents.length === (prev.soundEvents?.length ?? 0)
+            nextEvents.length === (prev.soundEvents?.length ?? 0) &&
+            nextClips.length === (prev.audioClips?.length ?? 0)
           ) {
             return prev;
           }
@@ -321,6 +369,7 @@ export default function App() {
             ...prev,
             soundPeaks: nextPeaks,
             soundEvents: nextEvents,
+            audioClips: nextClips,
           };
         });
       }
@@ -562,6 +611,10 @@ export default function App() {
         nativeSnap?.soundEvents && nativeSnap.soundEvents.length > 0
           ? nativeSnap.soundEvents
           : (sleepSession.soundEvents ?? []);
+      const finalClips =
+        nativeSnap?.audioClips && nativeSnap.audioClips.length > 0
+          ? nativeSnap.audioClips
+          : (sleepSession.audioClips ?? []);
       stopNativeSleepMonitor();
       setNativeMicLevel(0);
       setNativeMicActive(false);
@@ -572,6 +625,7 @@ export default function App() {
       const newLog: SleepLogEntry = {
         id: `log-${Date.now()}`,
         date: end.toISOString().slice(0, 10),
+        weekKey: getMondayWeekKey(end),
         bedtime: start.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         wakeTime: end.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         durationMinutes,
@@ -581,6 +635,7 @@ export default function App() {
         snoozeCount,
         soundPeaks: finalPeaks,
         soundEvents: finalEvents,
+        audioClips: finalClips,
       };
       setSleepLogs((prev) => [newLog, ...prev]);
       setSleepSession(null);
@@ -590,6 +645,7 @@ export default function App() {
       const newLog: SleepLogEntry = {
         id: `log-${Date.now()}`,
         date: end.toISOString().slice(0, 10),
+        weekKey: getMondayWeekKey(end),
         bedtime: approxBed.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         wakeTime: end.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
         durationMinutes: 450,
@@ -598,6 +654,7 @@ export default function App() {
         missionSolveSeconds: solveSeconds,
         snoozeCount,
         soundPeaks: 0,
+        audioClips: [],
       };
       setSleepLogs((prev) => [newLog, ...prev]);
     }
@@ -685,6 +742,7 @@ export default function App() {
       micMonitoring: micEnabled,
       soundPeaks: 0,
       soundEvents: [],
+      audioClips: [],
     });
     startNativeSleepMonitor(startedAt, micEnabled);
     showNotice('Mode suivi nocturne démarré.');
@@ -698,6 +756,10 @@ export default function App() {
       nativeSnap?.soundEvents && nativeSnap.soundEvents.length > 0
         ? nativeSnap.soundEvents
         : (sleepSession.soundEvents ?? []);
+    const finalClips: SleepAudioClip[] =
+      nativeSnap?.audioClips && nativeSnap.audioClips.length > 0
+        ? nativeSnap.audioClips
+        : (sleepSession.audioClips ?? []);
     stopNativeSleepMonitor();
     setNativeMicLevel(0);
     setNativeMicActive(false);
@@ -708,6 +770,7 @@ export default function App() {
     const entry: SleepLogEntry = {
       id: `log-${Date.now()}`,
       date: end.toISOString().slice(0, 10),
+      weekKey: getMondayWeekKey(end),
       bedtime: start.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       wakeTime: end.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }),
       durationMinutes,
@@ -717,10 +780,44 @@ export default function App() {
       snoozeCount: 0,
       soundPeaks: finalPeaks,
       soundEvents: finalEvents,
+      audioClips: finalClips,
     };
     setSleepLogs((prev) => [entry, ...prev]);
     setSleepSession(null);
-    showNotice('Nuit enregistrée dans le journal.');
+    showNotice('Nuit et bande son enregistrées dans le suivi.');
+  };
+
+  const handleMarkClipsSaved = (
+    logId: string | 'active',
+    clipIds: string[],
+    location: string
+  ) => {
+    const idSet = new Set(clipIds);
+    if (logId === 'active') {
+      setSleepSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              audioClips: (prev.audioClips ?? []).map((c) =>
+                idSet.has(c.id) ? { ...c, savedToPhone: true, savedLocation: location } : c
+              ),
+            }
+          : null
+      );
+      return;
+    }
+    setSleepLogs((prev) =>
+      prev.map((log) =>
+        log.id === logId
+          ? {
+              ...log,
+              audioClips: (log.audioClips ?? []).map((c) =>
+                idSet.has(c.id) ? { ...c, savedToPhone: true, savedLocation: location } : c
+              ),
+            }
+          : log
+      )
+    );
   };
 
   const handleExportHtml = () => {
@@ -1139,13 +1236,14 @@ export default function App() {
             nativeMicLevel={nativeMicLevel}
             nativeMicActive={nativeMicActive}
             onStartSession={handleStartSleepSession}
-            onUpdateSessionPeaks={(peaks, events) =>
+            onUpdateSessionCapture={(peaks, events, clips) =>
               setSleepSession((prev) =>
                 prev
                   ? {
                       ...prev,
                       soundPeaks: peaks,
                       soundEvents: events ?? prev.soundEvents,
+                      audioClips: clips ?? prev.audioClips,
                     }
                   : null
               )
@@ -1156,8 +1254,14 @@ export default function App() {
               showNotice('Nuit ajoutée au journal.');
             }}
             onDeleteLog={(id) => {
+              const target = sleepLogs.find((l) => l.id === id);
+              target?.audioClips?.forEach((c) => {
+                if (c.relativePath) deleteNativeSleepClip(c.relativePath);
+              });
               setSleepLogs((prev) => prev.filter((l) => l.id !== id));
             }}
+            onMarkClipsSaved={handleMarkClipsSaved}
+            onNotify={showNotice}
             onExportHtml={handleExportHtml}
           />
         )}

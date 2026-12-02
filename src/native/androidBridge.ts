@@ -1,4 +1,4 @@
-import { Alarm, RingtoneId, SoundPeakEvent } from '../types/alarm';
+import { Alarm, RingtoneId, SleepAudioClip, SoundPeakEvent } from '../types/alarm';
 import { getNextOccurrence } from '../data/defaults';
 
 export interface AndroidPermissionStatus {
@@ -21,6 +21,14 @@ export interface NativeSleepMonitorSnapshot {
   level: number;
   soundPeaks: number;
   soundEvents: SoundPeakEvent[];
+  audioClips?: SleepAudioClip[];
+}
+
+export interface SaveAudioResult {
+  ok: boolean;
+  fileName?: string;
+  location?: string;
+  error?: string;
 }
 
 export interface AntiCheatConfig {
@@ -73,6 +81,10 @@ interface EveilAndroidNative {
   startNativeSleepMonitor?: (startedAtMs: number, micEnabled: boolean) => void;
   stopNativeSleepMonitor?: () => void;
   getNativeSleepMonitorJson?: () => string;
+  saveSleepClipToPhone?: (relativePath: string, displayName: string) => string;
+  saveNightAudioToPhone?: (relativePathsJson: string, displayName: string) => string;
+  deleteSleepClip?: (relativePath: string) => void;
+  purgeExpiredSleepClips?: () => number;
   startAlarmSound: (
     ringtoneId: string,
     volume: number,
@@ -187,6 +199,50 @@ export function getNativeSleepMonitor(): NativeSleepMonitorSnapshot | null {
     ) as NativeSleepMonitorSnapshot;
   } catch {
     return null;
+  }
+}
+
+export function saveSleepClipToPhone(
+  relativePath: string,
+  displayName: string
+): SaveAudioResult {
+  if (!isAndroidApk() || !window.EveilAndroid?.saveSleepClipToPhone) {
+    return { ok: false, error: 'Disponible dans l’application Android.' };
+  }
+  try {
+    return JSON.parse(
+      window.EveilAndroid.saveSleepClipToPhone(relativePath, displayName)
+    ) as SaveAudioResult;
+  } catch {
+    return { ok: false, error: 'Erreur lors de la sauvegarde.' };
+  }
+}
+
+export function saveNightAudioToPhone(
+  relativePaths: string[],
+  displayName: string
+): SaveAudioResult {
+  if (!isAndroidApk() || !window.EveilAndroid?.saveNightAudioToPhone) {
+    return { ok: false, error: 'Disponible dans l’application Android.' };
+  }
+  try {
+    return JSON.parse(
+      window.EveilAndroid.saveNightAudioToPhone(JSON.stringify(relativePaths), displayName)
+    ) as SaveAudioResult;
+  } catch {
+    return { ok: false, error: 'Erreur lors de la sauvegarde.' };
+  }
+}
+
+export function deleteNativeSleepClip(relativePath: string): void {
+  window.EveilAndroid?.deleteSleepClip?.(relativePath);
+}
+
+export function purgeExpiredSleepClips(): number {
+  try {
+    return window.EveilAndroid?.purgeExpiredSleepClips?.() ?? 0;
+  } catch {
+    return 0;
   }
 }
 
