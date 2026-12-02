@@ -63,9 +63,23 @@ export interface SoundPeakEvent {
   level: number; // 0..100
 }
 
+export interface SleepAudioClip {
+  id: string;
+  fileName: string;
+  relativePath?: string; // Native Android internal storage path under sleep_clips/
+  url: string; // Playable URL (Android WebViewAssetLoader or Web blob/data URL)
+  time: string; // HH:MM
+  durationSec: number;
+  peakLevel: number;
+  weekKey: string; // Monday YYYY-MM-DD of recording week
+  savedToPhone?: boolean;
+  savedLocation?: string;
+}
+
 export interface SleepLogEntry {
   id: string;
   date: string; // YYYY-MM-DD
+  weekKey?: string; // Monday YYYY-MM-DD (Lundi -> Dimanche cycle)
   bedtime: string; // HH:MM
   wakeTime: string; // HH:MM
   durationMinutes: number;
@@ -75,6 +89,7 @@ export interface SleepLogEntry {
   snoozeCount: number;
   soundPeaks: number; // Detected sound events during tracked sleep
   soundEvents?: SoundPeakEvent[];
+  audioClips?: SleepAudioClip[];
   notes?: string;
 }
 
@@ -85,6 +100,7 @@ export interface ActiveSleepSession {
   micMonitoring: boolean;
   soundPeaks: number;
   soundEvents?: SoundPeakEvent[];
+  audioClips?: SleepAudioClip[];
 }
 
 export interface ActiveSnooze {

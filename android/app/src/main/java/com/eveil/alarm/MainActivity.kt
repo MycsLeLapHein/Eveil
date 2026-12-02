@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
 import org.json.JSONObject
+import java.io.File
 
 class MainActivity : AppCompatActivity() {
 
@@ -82,8 +83,16 @@ class MainActivity : AppCompatActivity() {
             )
         }
 
+        // Purge previous week's temporary recordings automatically on the next Monday
+        SleepAudioStorage.cleanupExpiredWeeks(this)
+
+        val sleepClipsDir = SleepAudioStorage.clipsRoot(this)
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .addPathHandler(
+                "/sleep-clips/",
+                WebViewAssetLoader.InternalStoragePathHandler(this, sleepClipsDir)
+            )
             .build()
 
         webView = WebView(this).apply {
@@ -438,6 +447,30 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun getNativeSleepMonitorJson(): String {
             return SleepMonitorService.getSnapshotJson(this@MainActivity)
+        }
+
+        @JavascriptInterface
+        fun saveSleepClipToPhone(relativePath: String, displayName: String): String {
+            return SleepAudioStorage.exportClipToPhone(this@MainActivity, relativePath, displayName)
+        }
+
+        @JavascriptInterface
+        fun saveNightAudioToPhone(relativePathsJson: String, displayName: String): String {
+            return SleepAudioStorage.exportMergedNightToPhone(
+                this@MainActivity,
+                relativePathsJson,
+                displayName
+            )
+        }
+
+        @JavascriptInterface
+        fun deleteSleepClip(relativePath: String) {
+            SleepAudioStorage.deleteClip(this@MainActivity, relativePath)
+        }
+
+        @JavascriptInterface
+        fun purgeExpiredSleepClips(): Int {
+            return SleepAudioStorage.cleanupExpiredWeeks(this@MainActivity)
         }
 
         @JavascriptInterface

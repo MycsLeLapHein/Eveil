@@ -1,9 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Mic, MicOff, Moon, Plus, Square, Trash2 } from 'lucide-react';
+import {
+  Check,
+  Download,
+  HardDriveDownload,
+  Mic,
+  MicOff,
+  Moon,
+  Pause,
+  Play,
+  Plus,
+  Square,
+  Trash2,
+  Volume2,
+} from 'lucide-react';
 import {
   ActiveSleepSession,
   Alarm,
   AmbientSoundId,
+  SleepAudioClip,
   SleepLogEntry,
   SoundPeakEvent,
 } from '../types/alarm';
@@ -16,9 +30,13 @@ import { soundEngine } from '../audio/soundEngine';
 import {
   getAndroidPermissions,
   isAndroidApk,
+  requestBatteryExemption,
   requestMicrophonePermission,
+  saveNightAudioToPhone,
+  saveSleepClipToPhone,
   startNativeSleepMonitor,
 } from '../native/androidBridge';
+import { getCurrentWeekInfoFrench, getMondayWeekKey } from '../utils/weekRetention';
 
 interface SleepTrackerViewProps {
   logs: SleepLogEntry[];
@@ -27,11 +45,24 @@ interface SleepTrackerViewProps {
   nativeMicLevel: number;
   nativeMicActive: boolean;
   onStartSession: (ambient: AmbientSoundId | null, micEnabled: boolean) => void;
-  onUpdateSessionPeaks: (peaks: number, events?: SoundPeakEvent[]) => void;
+  onUpdateSessionCapture: (
+    peaks: number,
+    events?: SoundPeakEvent[],
+    clips?: SleepAudioClip[]
+  ) => void;
   onEndSession: (quality: SleepLogEntry['quality']) => void;
   onAddManualLog: (entry: SleepLogEntry) => void;
   onDeleteLog: (id: string) => void;
+  onMarkClipsSaved: (logId: string | 'active', clipIds: string[], location: string) => void;
+  onNotify: (msg: string) => void;
   onExportHtml: () => void;
+}
+
+function formatSecCompact(sec: number): string {
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}m ${r.toString().padStart(2, '0')}s` : `${r} s`;
 }
 
 export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
@@ -41,24 +72,37 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   nativeMicLevel,
   nativeMicActive,
   onStartSession,
-  onUpdateSessionPeaks,
+  onUpdateSessionCapture,
   onEndSession,
   onAddManualLog,
   onDeleteLog,
+  onMarkClipsSaved,
+  onNotify,
   onExportHtml,
 }) => {
   const nativeMode = isAndroidApk();
   const [selectedAmbient, setSelectedAmbient] = useState<AmbientSoundId | null>('pluie-douce');
   const [ambientTimerMin, setAmbientTimerMin] = useState<number>(30);
-  const [micRequested, setMicRequested] = useState(false);
+  const [micRequested, setMicRequested] = useState(true);
   const [androidMicGranted, setAndroidMicGranted] = useState<boolean>(() =>
     nativeMode ? Boolean(getAndroidPermissions()?.microphone) : true
+  );
+  const [androidBatteryExempt, setAndroidBatteryExempt] = useState<boolean>(() =>
+    nativeMode ? Boolean(getAndroidPermissions()?.battery) : true
   );
   const [webMicLevel, setWebMicLevel] = useState(0);
   const [micError, setMicError] = useState('');
   const [elapsedSec, setElapsedSec] = useState(0);
   const [endingQuality, setEndingQuality] = useState<SleepLogEntry['quality']>('reposé');
   const [showEndConfirm, setShowEndConfirm] = useState(false);
+
+  // Inline audio playback state for recorded sleep clips
+  const [playingClipId, setPlayingClipId] = useState<string | null>(null);
+  const [playCurrentTime, setPlayCurrentTime] = useState(0);
+  const [playDuration, setPlayDuration] = useState(0);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+  const playQueueRef = useRef<SleepAudioClip[]>([]);
 
   // Manual log state
   const [showManualForm, setShowManualForm] = useState(false);
@@ -69,24 +113,39 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   const micStreamRef = useRef<MediaStream | null>(null);
   const micCtxRef = useRef<AudioContext | null>(null);
   const micIntervalRef = useRef<number | null>(null);
+  const webRecorderRef = useRef<MediaRecorder | null>(null);
+  const webRecStopTimerRef = useRef<number | null>(null);
   const lastPeakRef = useRef<number>(0);
   const peaksCountRef = useRef<number>(activeSession?.soundPeaks ?? 0);
   const eventsRef = useRef<SoundPeakEvent[]>(activeSession?.soundEvents ?? []);
+  const clipsRef = useRef<SleepAudioClip[]>(activeSession?.audioClips ?? []);
 
   useEffect(() => {
     peaksCountRef.current = activeSession?.soundPeaks ?? 0;
     eventsRef.current = activeSession?.soundEvents ?? [];
-  }, [activeSession?.soundPeaks, activeSession?.soundEvents]);
+    clipsRef.current = activeSession?.audioClips ?? [];
+  }, [activeSession?.soundPeaks, activeSession?.soundEvents, activeSession?.audioClips]);
 
-  // Listen for Android runtime microphone permission results
+  // Cleanup audio playback on unmount
+  useEffect(() => {
+    return () => {
+      if (audioElRef.current) {
+        audioElRef.current.pause();
+        audioElRef.current = null;
+      }
+      playQueueRef.current = [];
+    };
+  }, []);
+
+  // Listen for Android runtime microphone & battery permissions
   useEffect(() => {
     if (!nativeMode) return;
     const syncPerm = () => {
-      const granted = Boolean(getAndroidPermissions()?.microphone);
+      const p = getAndroidPermissions();
+      const granted = Boolean(p?.microphone);
       setAndroidMicGranted(granted);
-      if (granted) {
-        setMicError('');
-      }
+      setAndroidBatteryExempt(Boolean(p?.battery));
+      if (granted) setMicError('');
     };
     const onMicResult = (ev: Event) => {
       const detail = (ev as CustomEvent<{ granted: boolean }>).detail;
@@ -94,13 +153,12 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
       setAndroidMicGranted(granted);
       if (granted) {
         setMicError('');
-        // If a sleep session with micMonitoring is already running, immediately activate native mic capture
         if (activeSession && activeSession.micMonitoring) {
           startNativeSleepMonitor(activeSession.startedAt, true);
         }
       } else {
         setMicError(
-          'Autorisation microphone refusée : appuyez sur « Autoriser le micro » pour activer la détection sonore.'
+          'Autorisation microphone refusée : appuyez sur « Autoriser le micro » pour enregistrer la bande son.'
         );
       }
     };
@@ -137,8 +195,21 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     return () => window.clearTimeout(timeout);
   }, [activeSession, ambientTimerMin]);
 
-  // Web-only microphone level monitoring (Android APK uses native SleepMonitorService so it survives screen-off & tab switches)
+  // Web-only microphone monitoring + voice-activated MediaRecorder clips
+  // (Android APK uses native SleepMonitorService so it survives overnight screen-off & MIUI)
   const stopWebMicMonitor = () => {
+    if (webRecStopTimerRef.current !== null) {
+      window.clearTimeout(webRecStopTimerRef.current);
+      webRecStopTimerRef.current = null;
+    }
+    if (webRecorderRef.current && webRecorderRef.current.state !== 'inactive') {
+      try {
+        webRecorderRef.current.stop();
+      } catch {
+        // Ignore
+      }
+    }
+    webRecorderRef.current = null;
     if (micIntervalRef.current !== null) {
       window.clearInterval(micIntervalRef.current);
       micIntervalRef.current = null;
@@ -183,6 +254,60 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
         src.connect(analyser);
         const data = new Uint8Array(analyser.frequencyBinCount);
 
+        const startWebClip = (triggerTime: number, triggerLevel: number) => {
+          if (typeof MediaRecorder === 'undefined') return;
+          if (webRecorderRef.current && webRecorderRef.current.state === 'recording') {
+            // Extend silence tail
+            if (webRecStopTimerRef.current !== null) {
+              window.clearTimeout(webRecStopTimerRef.current);
+            }
+            webRecStopTimerRef.current = window.setTimeout(() => {
+              if (webRecorderRef.current && webRecorderRef.current.state === 'recording') {
+                webRecorderRef.current.stop();
+              }
+            }, 3500);
+            return;
+          }
+          try {
+            const chunks: BlobPart[] = [];
+            const recorder = new MediaRecorder(stream);
+            const clipPeak = triggerLevel;
+            const clipStart = triggerTime;
+            recorder.ondataavailable = (ev) => {
+              if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+            };
+            recorder.onstop = () => {
+              if (chunks.length === 0) return;
+              const blob = new Blob(chunks, { type: recorder.mimeType || 'audio/webm' });
+              const url = URL.createObjectURL(blob);
+              const durationSec = Math.max(2, Math.round((Date.now() - clipStart) / 1000));
+              const time = new Date(clipStart).toLocaleTimeString('fr-FR', {
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              const clip: SleepAudioClip = {
+                id: `webclip_${clipStart}`,
+                fileName: `Eveil_${new Date(clipStart).toISOString().slice(0, 10)}_${time.replace(':', 'h')}.webm`,
+                url,
+                time,
+                durationSec,
+                peakLevel: clipPeak,
+                weekKey: getMondayWeekKey(new Date(clipStart)),
+              };
+              const nextClips = [clip, ...clipsRef.current].slice(0, 30);
+              clipsRef.current = nextClips;
+              onUpdateSessionCapture(peaksCountRef.current, eventsRef.current, nextClips);
+            };
+            webRecorderRef.current = recorder;
+            recorder.start();
+            webRecStopTimerRef.current = window.setTimeout(() => {
+              if (recorder.state === 'recording') recorder.stop();
+            }, 4000);
+          } catch {
+            // Ignore MediaRecorder errors in restricted browsers
+          }
+        };
+
         micIntervalRef.current = window.setInterval(() => {
           if (cancelled) return;
           analyser.getByteTimeDomainData(data);
@@ -192,23 +317,26 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
             sum += v * v;
           }
           const rms = Math.sqrt(sum / data.length);
-          const level = Math.min(100, Math.round(rms * 340));
+          const level = Math.min(100, Math.round(rms * 360));
           setWebMicLevel(level);
           const now = Date.now();
-          if (level >= 36 && now - lastPeakRef.current > 4000) {
+          if (level >= 28) {
+            startWebClip(now, level);
+          }
+          if (level >= 32 && now - lastPeakRef.current > 4000) {
             lastPeakRef.current = now;
             peaksCountRef.current += 1;
             const time = new Date(now).toLocaleTimeString('fr-FR', {
               hour: '2-digit',
               minute: '2-digit',
             });
-            const nextEvents = [{ time, level }, ...eventsRef.current].slice(0, 60);
+            const nextEvents = [{ time, level }, ...eventsRef.current].slice(0, 80);
             eventsRef.current = nextEvents;
-            onUpdateSessionPeaks(peaksCountRef.current, nextEvents);
+            onUpdateSessionCapture(peaksCountRef.current, nextEvents, clipsRef.current);
           }
         }, 140);
       } catch {
-        setMicError('Accès au microphone refusé : le suivi reste actif sans détection sonore.');
+        setMicError('Accès au microphone refusé : le suivi reste actif sans bande son.');
       }
     })();
 
@@ -217,6 +345,146 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
       stopWebMicMonitor();
     };
   }, [nativeMode, activeSession?.startedAt, activeSession?.micMonitoring]);
+
+  const stopAudioPlayback = () => {
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current = null;
+    }
+    playQueueRef.current = [];
+    setPlayingClipId(null);
+    setPlayCurrentTime(0);
+    setPlayDuration(0);
+  };
+
+  const playSingleClip = (clip: SleepAudioClip, remainingQueue: SleepAudioClip[] = []) => {
+    if (playingClipId === clip.id && remainingQueue.length === 0) {
+      stopAudioPlayback();
+      return;
+    }
+    if (audioElRef.current) {
+      audioElRef.current.pause();
+      audioElRef.current = null;
+    }
+    playQueueRef.current = remainingQueue;
+
+    const audio = new Audio(clip.url);
+    audioElRef.current = audio;
+    setPlayingClipId(clip.id);
+    setPlayCurrentTime(0);
+    setPlayDuration(clip.durationSec);
+
+    audio.onloadedmetadata = () => {
+      if (Number.isFinite(audio.duration) && audio.duration > 0) {
+        setPlayDuration(audio.duration);
+      }
+    };
+    audio.ontimeupdate = () => {
+      setPlayCurrentTime(audio.currentTime);
+    };
+    audio.onended = () => {
+      const next = playQueueRef.current.shift();
+      if (next) {
+        playSingleClip(next, playQueueRef.current);
+      } else {
+        setPlayingClipId(null);
+        setPlayCurrentTime(0);
+      }
+    };
+    audio.onerror = () => {
+      setPlayingClipId(null);
+      playQueueRef.current = [];
+      onNotify('Impossible de lire cet extrait audio (fichier supprimé ou expiré).');
+    };
+    audio.play().catch(() => {
+      setPlayingClipId(null);
+      onNotify('Lecture audio bloquée par le navigateur.');
+    });
+  };
+
+  const handlePlayAllClips = (clips: SleepAudioClip[]) => {
+    if (clips.length === 0) return;
+    // Play in chronological order (oldest -> newest)
+    const chronological = [...clips].reverse();
+    const first = chronological[0];
+    const rest = chronological.slice(1);
+    playSingleClip(first, rest);
+  };
+
+  const handleSaveSingleClip = (
+    logId: string | 'active',
+    dateStr: string,
+    clip: SleepAudioClip
+  ) => {
+    const cleanTime = clip.time.replace(':', 'h');
+    const displayName = `Eveil_${dateStr}_${cleanTime}.wav`;
+    setSavingId(clip.id);
+
+    if (nativeMode && clip.relativePath) {
+      const res = saveSleepClipToPhone(clip.relativePath, displayName);
+      setSavingId(null);
+      if (res.ok) {
+        const loc = res.location ?? `Musique/Eveil/${displayName}`;
+        onMarkClipsSaved(logId, [clip.id], loc);
+        onNotify(`Bande son sauvegardée dans ${loc}.`);
+      } else {
+        onNotify(res.error ?? 'Échec de la sauvegarde sur le téléphone.');
+      }
+      return;
+    }
+
+    // Web browser download fallback
+    try {
+      const a = document.createElement('a');
+      a.href = clip.url;
+      a.download = clip.fileName || displayName;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      onMarkClipsSaved(logId, [clip.id], 'Téléchargements');
+      onNotify('Bande son téléchargée sur l’appareil.');
+    } catch {
+      onNotify('Impossible de télécharger cet extrait.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleSaveEntireNight = (logId: string | 'active', dateStr: string, clips: SleepAudioClip[]) => {
+    if (clips.length === 0) return;
+    const chronological = [...clips].reverse();
+    const displayName = `Eveil_Nuit_${dateStr}.wav`;
+    setSavingId(`night-${logId}`);
+
+    if (nativeMode) {
+      const relPaths = chronological
+        .map((c) => c.relativePath)
+        .filter((p): p is string => Boolean(p));
+      if (relPaths.length === 0) {
+        setSavingId(null);
+        onNotify('Aucun fichier audio disponible à sauvegarder.');
+        return;
+      }
+      const res = saveNightAudioToPhone(relPaths, displayName);
+      setSavingId(null);
+      if (res.ok) {
+        const loc = res.location ?? `Musique/Eveil/${displayName}`;
+        onMarkClipsSaved(
+          logId,
+          clips.map((c) => c.id),
+          loc
+        );
+        onNotify(`Toute la bande son sauvegardée dans ${loc}.`);
+      } else {
+        onNotify(res.error ?? 'Échec de la sauvegarde de la nuit.');
+      }
+      return;
+    }
+
+    // Web fallback: download the latest clip
+    handleSaveSingleClip(logId, dateStr, chronological[0]);
+    setSavingId(null);
+  };
 
   const handleToggleMicOption = (checked: boolean) => {
     setMicRequested(checked);
@@ -242,6 +510,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   };
 
   const handleFinishSleep = () => {
+    stopAudioPlayback();
     soundEngine.stopAmbient();
     stopWebMicMonitor();
     setShowEndConfirm(false);
@@ -254,9 +523,11 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     const [wh, wm] = manualWake.split(':').map(Number);
     let mins = wh * 60 + wm - (bh * 60 + bm);
     if (mins <= 0) mins += 24 * 60;
+    const today = new Date();
     onAddManualLog({
       id: `log-${Date.now()}`,
-      date: new Date().toISOString().slice(0, 10),
+      date: today.toISOString().slice(0, 10),
+      weekKey: getMondayWeekKey(today),
       bedtime: manualBed,
       wakeTime: manualWake,
       durationMinutes: mins,
@@ -265,12 +536,14 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
       missionSolveSeconds: 0,
       snoozeCount: 0,
       soundPeaks: 0,
+      audioClips: [],
     });
     setShowManualForm(false);
   };
 
   // Summary metrics
   const recentSeven = useMemo(() => logs.slice(0, 7).reverse(), [logs]);
+  const weekInfo = useMemo(() => getCurrentWeekInfoFrench(), []);
   const stats = useMemo(() => {
     if (logs.length === 0) {
       return { avgMin: 0, noSnoozeRate: 0, avgSolve: 0, totalNights: 0 };
@@ -302,7 +575,140 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
 
   const activeAlarmsCount = alarms.filter((a) => a.enabled).length;
   const displayedMicLevel = nativeMode ? nativeMicLevel : webMicLevel;
-  const liveSoundEvents = activeSession?.soundEvents ?? [];
+  const liveClips = activeSession?.audioClips ?? [];
+
+  const renderClipsList = (
+    logId: string | 'active',
+    dateStr: string,
+    clips: SleepAudioClip[]
+  ) => {
+    if (!clips || clips.length === 0) return null;
+    const isPlayingNight = clips.some((c) => c.id === playingClipId);
+
+    return (
+      <div className="mt-3 pt-3 border-t border-black/8 dark:border-white/8 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#181816] dark:text-[#F4F3EF]">
+            <Volume2 className="w-3.5 h-3.5 text-[var(--accent)]" />
+            Bande son nocturne ({clips.length} extrait{clips.length > 1 ? 's' : ''})
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {clips.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={() =>
+                    isPlayingNight ? stopAudioPlayback() : handlePlayAllClips(clips)
+                  }
+                  className="min-h-[34px] px-3 rounded-md border border-black/15 dark:border-white/15 hover:border-[var(--accent)] text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                >
+                  {isPlayingNight ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5" />
+                      Pause
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5" />
+                      Tout écouter
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={savingId === `night-${logId}`}
+                  onClick={() => handleSaveEntireNight(logId, dateStr, clips)}
+                  className="min-h-[34px] px-3 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-xs font-medium inline-flex items-center gap-1.5 transition-opacity disabled:opacity-50"
+                >
+                  <HardDriveDownload className="w-3.5 h-3.5" />
+                  {savingId === `night-${logId}` ? 'Sauvegarde…' : 'Sauvegarder la nuit'}
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        <div className="divide-y divide-black/8 dark:divide-white/8 border-y border-black/8 dark:border-white/8">
+          {clips.map((clip) => {
+            const isPlaying = playingClipId === clip.id;
+            const pct =
+              isPlaying && playDuration > 0
+                ? Math.min(100, Math.round((playCurrentTime / playDuration) * 100))
+                : 0;
+
+            return (
+              <div
+                key={clip.id}
+                className="py-2.5 flex items-center justify-between gap-3"
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => playSingleClip(clip)}
+                    aria-label={
+                      isPlaying
+                        ? `Mettre en pause l’extrait de ${clip.time}`
+                        : `Écouter l’extrait de ${clip.time}`
+                    }
+                    className={`min-w-[38px] min-h-[38px] rounded-md flex items-center justify-center shrink-0 transition-colors ${
+                      isPlaying
+                        ? 'bg-[var(--accent)] text-[#FAF9F6]'
+                        : 'border border-black/15 dark:border-white/15 hover:border-[var(--accent)]'
+                    }`}
+                  >
+                    {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  </button>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                      <span className="font-mono-tabular font-semibold text-[#181816] dark:text-[#F4F3EF]">
+                        {clip.time}
+                      </span>
+                      <span className="text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
+                        {formatSecCompact(clip.durationSec)}
+                      </span>
+                      <span aria-hidden="true" className="text-[#66645E] dark:text-[#9C9A92]">
+                        ·
+                      </span>
+                      <span className="text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
+                        Pic {clip.peakLevel} %
+                      </span>
+                      {clip.savedToPhone && (
+                        <span className="inline-flex items-center gap-1 text-[var(--accent)] font-medium">
+                          <Check className="w-3 h-3" />
+                          Sauvegardé
+                        </span>
+                      )}
+                    </div>
+                    <div className="w-full h-1 bg-black/10 dark:bg-white/10 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-[var(--accent)] transition-[width] duration-150"
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={savingId === clip.id}
+                  onClick={() => handleSaveSingleClip(logId, dateStr, clip)}
+                  className="min-h-[36px] px-3 rounded-md border border-black/15 dark:border-white/15 hover:border-[var(--accent)] text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-50"
+                >
+                  <HardDriveDownload className="w-3.5 h-3.5" />
+                  {savingId === clip.id
+                    ? 'En cours…'
+                    : clip.savedToPhone
+                      ? 'Resauvegarder'
+                      : 'Sauvegarder'}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-12">
@@ -315,14 +721,32 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               Mode de suivi nocturne
             </h2>
             <p className="mt-1.5 text-sm text-[#66645E] dark:text-[#9C9A92]">
-              Chronométrez votre nuit, lancez un fond sonore minuté et enregistrez les pics ambiants.
+              Enregistre les bruits et paroles nocturnes du lundi au dimanche, avec réécoute et sauvegarde sur le téléphone.
             </p>
           </div>
+
+          {/* Xiaomi / Android overnight battery reliability warning if not yet exempted */}
+          {nativeMode && !androidBatteryExempt && (
+            <div className="py-3 px-4 rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <span className="text-[#181816] dark:text-[#F4F3EF] leading-relaxed">
+                Pour éviter que le téléphone coupe le suivi pendant la nuit, autorisez Éveil sans restriction batterie.
+              </span>
+              <button
+                type="button"
+                onClick={() => requestBatteryExemption()}
+                className="min-h-[34px] px-3 rounded-md bg-[var(--accent)] text-[#FAF9F6] font-medium whitespace-nowrap"
+              >
+                Autoriser
+              </button>
+            </div>
+          )}
 
           {activeSession ? (
             <div className="space-y-6 py-2">
               <div className="flex items-baseline justify-between">
-                <span className="text-xs font-medium text-[var(--accent)]">Suivi en cours</span>
+                <span className="text-xs font-medium text-[var(--accent)]">
+                  Suivi en cours · veille protégée
+                </span>
                 <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
                   Début{' '}
                   {new Date(activeSession.startedAt).toLocaleTimeString('fr-FR', {
@@ -343,10 +767,11 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                       {nativeMode && !androidMicGranted
                         ? 'Microphone en attente d’autorisation'
                         : nativeMode && nativeMicActive
-                          ? 'Micro actif (continue écran éteint)'
-                          : 'Niveau sonore ambiant (micro)'}
+                          ? 'Enregistrement micro actif (écran éteint OK)'
+                          : 'Écoute micro active (seuil auto)'}
                     </span>
                     <span className="font-mono-tabular font-medium text-[#181816] dark:text-[#F4F3EF]">
+                      {liveClips.length} bande{liveClips.length > 1 ? 's' : ''} ·{' '}
                       {activeSession.soundPeaks} pic{activeSession.soundPeaks > 1 ? 's' : ''}
                     </span>
                   </div>
@@ -369,14 +794,10 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                     </div>
                   )}
 
-                  {liveSoundEvents.length > 0 && (
-                    <div className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
-                      Derniers pics :{' '}
-                      {liveSoundEvents
-                        .slice(0, 5)
-                        .map((ev) => `${ev.time} (${ev.level} %)`)
-                        .join(' · ')}
-                    </div>
+                  {renderClipsList(
+                    'active',
+                    new Date(activeSession.startedAt).toISOString().slice(0, 10),
+                    liveClips
                   )}
                 </div>
               )}
@@ -510,9 +931,11 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                       <MicOff className="w-4 h-4 text-[#66645E] dark:text-[#9C9A92]" />
                     )}
                     <div>
-                      <div className="text-sm font-medium">Détection des pics sonores</div>
+                      <div className="text-sm font-medium">
+                        Enregistrer la bande son nocturne
+                      </div>
                       <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">
-                        Analyse locale via microphone, aucun enregistrement envoyé
+                        Capture automatiquement voix & bruits (100 % local, réécoutable au réveil)
                       </div>
                     </div>
                   </div>
@@ -585,7 +1008,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               </div>
             </div>
             <div>
-              <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Nuits suivies</div>
+              <div className="text-xs text-[#66645E] dark:text-[#9C9A92]">Nuits cette semaine</div>
               <div className="font-mono-tabular text-2xl font-semibold mt-1">
                 {stats.totalNights}
               </div>
@@ -595,13 +1018,13 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
           {/* 7-Night Sleep Bar Chart */}
           <div className="space-y-4">
             <div className="flex items-baseline justify-between">
-              <h3 className="font-display text-xl font-semibold">Rythme des 7 dernières nuits</h3>
+              <h3 className="font-display text-xl font-semibold">Rythme de la semaine (lun. → dim.)</h3>
               <span className="text-xs text-[#66645E] dark:text-[#9C9A92]">Repère : 8 h 00</span>
             </div>
 
             {recentSeven.length === 0 ? (
               <p className="py-10 text-sm text-[#66645E] dark:text-[#9C9A92]">
-                Aucune nuit enregistrée pour le moment. Lancez un suivi ou ajoutez une nuit manuellement.
+                Aucune nuit enregistrée cette semaine. Lancez un suivi ou ajoutez une nuit manuellement.
               </p>
             ) : (
               <div className="w-full overflow-x-auto">
@@ -609,9 +1032,8 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
                   viewBox="0 0 560 190"
                   className="w-full min-w-[360px] h-auto"
                   role="img"
-                  aria-label="Graphique des durées de sommeil des 7 dernières nuits"
+                  aria-label="Graphique des durées de sommeil de la semaine"
                 >
-                  {/* 8h target line */}
                   <line
                     x1="12"
                     y1="48"
@@ -686,13 +1108,20 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
         </section>
       </div>
 
-      {/* Full-Width Ruled Log Table & Standalone HTML Export */}
+      {/* Full-Width Ruled Log Table & Audio Playback + Save to Phone */}
       <section className="border-t border-black/10 dark:border-white/10 pt-8 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h3 className="font-display text-2xl font-semibold">Journal des réveils</h3>
-            <p className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-0.5">
-              Historique local enregistré automatiquement après chaque réveil ou session de suivi.
+            <h3 className="font-display text-2xl font-semibold">
+              Journal & bandes son de la semaine
+            </h3>
+            <p className="text-xs text-[#66645E] dark:text-[#9C9A92] mt-1">
+              {weekInfo.rangeLabel} · Suppression automatique le{' '}
+              <strong className="text-[#181816] dark:text-[#F4F3EF]">
+                {weekInfo.nextPurgeLabel}
+              </strong>{' '}
+              (les bandes sauvegardées sur votre téléphone dans{' '}
+              <span className="font-mono-tabular">Musique/Eveil</span> sont conservées définitivement).
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2.5">
@@ -765,72 +1194,82 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
           </form>
         )}
 
-        <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
-          {logs.map((entry) => (
-            <div key={entry.id} className="py-3.5 space-y-1.5 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-                  <span className="font-mono-tabular font-medium w-28">
-                    {new Date(`${entry.date}T12:00:00`).toLocaleDateString('fr-FR', {
-                      day: '2-digit',
-                      month: 'short',
-                    })}
-                  </span>
-                  <span className="font-mono-tabular text-base font-semibold">
-                    {formatDurationFrench(entry.durationMinutes)}
-                  </span>
-                  <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
-                    {entry.bedtime} → {entry.wakeTime}
-                  </span>
+        {logs.length === 0 ? (
+          <div className="border-y border-black/10 dark:border-white/10 py-10 text-center text-sm text-[#66645E] dark:text-[#9C9A92]">
+            Aucune nuit enregistrée pour la semaine en cours.
+          </div>
+        ) : (
+          <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
+            {logs.map((entry) => (
+              <div key={entry.id} className="py-4 space-y-2 text-sm">
+                <div className="flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+                    <span className="font-mono-tabular font-medium w-28 capitalize">
+                      {new Date(`${entry.date}T12:00:00`).toLocaleDateString('fr-FR', {
+                        weekday: 'short',
+                        day: '2-digit',
+                        month: 'short',
+                      })}
+                    </span>
+                    <span className="font-mono-tabular text-base font-semibold">
+                      {formatDurationFrench(entry.durationMinutes)}
+                    </span>
+                    <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
+                      {entry.bedtime} → {entry.wakeTime}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-3 text-xs text-[#66645E] dark:text-[#9C9A92]">
+                    <span className="capitalize text-[#181816] dark:text-[#F4F3EF] font-medium">
+                      {entry.quality}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {MISSION_LABELS[entry.missionUsed].short}
+                      {entry.missionSolveSeconds > 0 ? ` (${entry.missionSolveSeconds} s)` : ''}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {entry.snoozeCount === 0
+                        ? 'Sans rappel'
+                        : `${entry.snoozeCount} rappel${entry.snoozeCount > 1 ? 's' : ''}`}
+                    </span>
+                    {entry.soundPeaks > 0 && (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <span className="text-[var(--accent)] font-medium font-mono-tabular">
+                          {entry.soundPeaks} pic{entry.soundPeaks > 1 ? 's' : ''}
+                        </span>
+                      </>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteLog(entry.id)}
+                      aria-label="Supprimer cette entrée"
+                      className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded hover:text-[var(--accent)] transition-colors"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-3 text-xs text-[#66645E] dark:text-[#9C9A92]">
-                  <span className="capitalize text-[#181816] dark:text-[#F4F3EF] font-medium">
-                    {entry.quality}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {MISSION_LABELS[entry.missionUsed].short}
-                    {entry.missionSolveSeconds > 0 ? ` (${entry.missionSolveSeconds} s)` : ''}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  <span>
-                    {entry.snoozeCount === 0
-                      ? 'Sans rappel'
-                      : `${entry.snoozeCount} rappel${entry.snoozeCount > 1 ? 's' : ''}`}
-                  </span>
-                  {entry.soundPeaks > 0 && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-[var(--accent)] font-medium font-mono-tabular">
-                        {entry.soundPeaks} pic{entry.soundPeaks > 1 ? 's' : ''} sonore
-                        {entry.soundPeaks > 1 ? 's' : ''}
-                      </span>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => onDeleteLog(entry.id)}
-                    aria-label="Supprimer cette entrée"
-                    className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded hover:text-[var(--accent)] transition-colors"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                {/* Recorded audio clips with Play/Pause & Save to phone */}
+                {entry.audioClips && entry.audioClips.length > 0
+                  ? renderClipsList(entry.id, entry.date, entry.audioClips)
+                  : entry.soundEvents &&
+                    entry.soundEvents.length > 0 && (
+                      <div className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular pl-0 sm:pl-32">
+                        Pics détectés :{' '}
+                        {entry.soundEvents
+                          .slice(0, 6)
+                          .map((ev) => `${ev.time} (${ev.level} %)`)
+                          .join(' · ')}
+                      </div>
+                    )}
               </div>
-
-              {entry.soundEvents && entry.soundEvents.length > 0 && (
-                <div className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular pl-0 sm:pl-32">
-                  Pics détectés :{' '}
-                  {entry.soundEvents
-                    .slice(0, 6)
-                    .map((ev) => `${ev.time} (${ev.level} %)`)
-                    .join(' · ')}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
+        )}
       </section>
     </div>
   );
