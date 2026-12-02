@@ -7,20 +7,24 @@
     --font-sans: 'DM Sans', system-ui, -apple-system, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
     --bg-canvas: #FAF9F6;
-    --bg-subtle: #F2F0EA;
+    --bg-subtle: #F2EFE9;
     --ink-primary: #181816;
     --ink-muted: #66645E;
     --hairline: rgba(24, 24, 22, 0.1);
     --accent: #C83A1E;
+    --accent-soft: rgba(200, 58, 30, 0.09);
+    --accent-border: rgba(200, 58, 30, 0.28);
   }
 
   .dark {
     --bg-canvas: #141413;
-    --bg-subtle: #1D1C1A;
+    --bg-subtle: #1E1C1A;
     --ink-primary: #F4F3EF;
     --ink-muted: #9C9A92;
     --hairline: rgba(244, 243, 239, 0.11);
-    --accent: #E25134;
+    --accent: #D94C30;
+    --accent-soft: rgba(217, 76, 48, 0.14);
+    --accent-border: rgba(217, 76, 48, 0.34);
   }
 
   html {

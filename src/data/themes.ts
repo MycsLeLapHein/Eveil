@@ -7,53 +7,115 @@ export type AccentPaletteId =
   | 'femme-rose'
   | 'femme-prune';
 
+export interface PaletteTone {
+  accent: string;
+  canvas: string;
+  subtle: string;
+  accentSoft: string;
+  accentBorder: string;
+}
+
 export interface AccentPaletteMeta {
   id: AccentPaletteId;
   label: string;
-  group: 'classique' | 'homme' | 'femme';
-  lightHex: string;
-  darkHex: string;
+  light: PaletteTone;
+  dark: PaletteTone;
 }
 
 export const ACCENT_PALETTES: AccentPaletteMeta[] = [
   {
     id: 'vermillon',
     label: 'Vermillon',
-    group: 'classique',
-    lightHex: '#C83A1E',
-    darkHex: '#E25134',
+    light: {
+      accent: '#C83A1E',
+      canvas: '#FAF9F6',
+      subtle: '#F2EFE9',
+      accentSoft: 'rgba(200, 58, 30, 0.09)',
+      accentBorder: 'rgba(200, 58, 30, 0.28)',
+    },
+    dark: {
+      accent: '#D94C30',
+      canvas: '#141413',
+      subtle: '#1E1C1A',
+      accentSoft: 'rgba(217, 76, 48, 0.14)',
+      accentBorder: 'rgba(217, 76, 48, 0.34)',
+    },
   },
   {
     id: 'homme-acier',
     label: 'Bleu Acier',
-    group: 'homme',
-    lightHex: '#1D4E89',
-    darkHex: '#3B82C4',
+    light: {
+      accent: '#1D4E89',
+      canvas: '#F6F8FB',
+      subtle: '#EBF0F6',
+      accentSoft: 'rgba(29, 78, 137, 0.09)',
+      accentBorder: 'rgba(29, 78, 137, 0.28)',
+    },
+    dark: {
+      accent: '#3574B8',
+      canvas: '#12151A',
+      subtle: '#1A2029',
+      accentSoft: 'rgba(53, 116, 184, 0.16)',
+      accentBorder: 'rgba(53, 116, 184, 0.36)',
+    },
   },
   {
     id: 'homme-foret',
     label: 'Vert Forêt',
-    group: 'homme',
-    lightHex: '#1F5E45',
-    darkHex: '#2F8A64',
+    light: {
+      accent: '#1F5E45',
+      canvas: '#F6FAF8',
+      subtle: '#EAF2EE',
+      accentSoft: 'rgba(31, 94, 69, 0.09)',
+      accentBorder: 'rgba(31, 94, 69, 0.28)',
+    },
+    dark: {
+      accent: '#2A825D',
+      canvas: '#121714',
+      subtle: '#19221D',
+      accentSoft: 'rgba(42, 130, 93, 0.16)',
+      accentBorder: 'rgba(42, 130, 93, 0.36)',
+    },
   },
   {
     id: 'femme-rose',
     label: 'Rose Poudré',
-    group: 'femme',
-    lightHex: '#B54364',
-    darkHex: '#D46082',
+    light: {
+      accent: '#B54364',
+      canvas: '#FBF7F8',
+      subtle: '#F4EAEF',
+      accentSoft: 'rgba(181, 67, 100, 0.09)',
+      accentBorder: 'rgba(181, 67, 100, 0.28)',
+    },
+    dark: {
+      accent: '#C44D71',
+      canvas: '#171315',
+      subtle: '#231B1F',
+      accentSoft: 'rgba(196, 77, 113, 0.16)',
+      accentBorder: 'rgba(196, 77, 113, 0.36)',
+    },
   },
   {
     id: 'femme-prune',
     label: 'Prune Velours',
-    group: 'femme',
-    lightHex: '#783B6E',
-    darkHex: '#A85E9B',
+    light: {
+      accent: '#783B6E',
+      canvas: '#FAF7FB',
+      subtle: '#F1EAF3',
+      accentSoft: 'rgba(120, 59, 110, 0.09)',
+      accentBorder: 'rgba(120, 59, 110, 0.28)',
+    },
+    dark: {
+      accent: '#98528F',
+      canvas: '#161318',
+      subtle: '#211B24',
+      accentSoft: 'rgba(152, 82, 143, 0.16)',
+      accentBorder: 'rgba(152, 82, 143, 0.36)',
+    },
   },
 ];
 
-export function resolveAccentHex(paletteId: AccentPaletteId, isDark: boolean): string {
+export function resolvePaletteTone(paletteId: AccentPaletteId, isDark: boolean): PaletteTone {
   const found = ACCENT_PALETTES.find((p) => p.id === paletteId) ?? ACCENT_PALETTES[0];
-  return isDark ? found.darkHex : found.lightHex;
+  return isDark ? found.dark : found.light;
 }

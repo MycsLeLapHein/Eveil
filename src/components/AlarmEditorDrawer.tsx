@@ -94,7 +94,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
       onClick={handleClose}
     >
       <div
-        className="relative w-full max-w-xl h-full bg-[#FAF9F6] dark:bg-[#141413] text-[#181816] dark:text-[#F4F3EF] border-l border-black/10 dark:border-white/10 flex flex-col overflow-hidden"
+        className="relative w-full max-w-xl h-full bg-[var(--bg-canvas)] text-[#181816] dark:text-[#F4F3EF] border-l border-black/10 dark:border-white/10 flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -137,9 +137,9 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                 value={hoursStr}
                 onChange={(e) => updateTime(Number(e.target.value || 0), Number(minutesStr))}
                 aria-label="Heures"
-                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
+                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[var(--bg-subtle)] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
               />
-              <span className="font-mono-tabular text-4xl text-[#66645E] dark:text-[#9C9A92]">:</span>
+              <span className="font-mono-tabular text-4xl text-[var(--accent)]">:</span>
               <input
                 type="number"
                 min={0}
@@ -147,7 +147,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                 value={minutesStr}
                 onChange={(e) => updateTime(Number(hoursStr), Number(e.target.value || 0))}
                 aria-label="Minutes"
-                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[#F2F0EA] dark:bg-[#1D1C1A] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
+                className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[var(--bg-subtle)] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
               />
             </div>
           </section>
@@ -213,8 +213,8 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                     aria-pressed={active}
                     className={`min-h-[44px] rounded-md text-sm font-medium transition-colors ${
                       active
-                        ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
-                        : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92] hover:border-black/35 dark:hover:border-white/35'
+                        ? 'bg-[var(--accent)] text-[#FAF9F6]'
+                        : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92] hover:border-[var(--accent-border)]'
                     }`}
                   >
                     {DAY_LETTER[day]}
@@ -236,7 +236,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                     type="button"
                     onClick={() => setDraft({ ...draft, mission: m })}
                     className={`w-full text-left py-3 px-2 flex items-start justify-between gap-4 transition-colors ${
-                      selected ? 'bg-[#F2F0EA] dark:bg-[#1D1C1A]' : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.02]'
+                      selected ? 'bg-[var(--accent-soft)]' : 'hover:bg-black/[0.02] dark:hover:bg-white/[0.02]'
                     }`}
                   >
                     <div>
@@ -262,7 +262,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
             {draft.mission !== 'none' && (
               <div className="flex items-center justify-between gap-4 pt-1">
                 <span className="text-xs text-[#66645E] dark:text-[#9C9A92]">Difficulté du défi</span>
-                <div className="flex items-center gap-1 p-1 rounded-md bg-[#F2F0EA] dark:bg-[#1D1C1A]">
+                <div className="flex items-center gap-1 p-1 rounded-md bg-[var(--bg-subtle)]">
                   {difficulties.map((d) => (
                     <button
                       key={d}
@@ -270,7 +270,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                       onClick={() => setDraft({ ...draft, difficulty: d })}
                       className={`px-3 py-1.5 text-xs font-medium rounded transition-colors ${
                         draft.difficulty === d
-                          ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                          ? 'bg-[var(--accent)] text-[#FAF9F6]'
                           : 'text-[#66645E] dark:text-[#9C9A92]'
                       }`}
                     >
@@ -293,7 +293,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                   <div
                     key={r.id}
                     className={`py-2.5 px-2 flex items-center justify-between gap-3 ${
-                      selected ? 'bg-[#F2F0EA] dark:bg-[#1D1C1A]' : ''
+                      selected ? 'bg-[var(--accent-soft)]' : ''
                     }`}
                   >
                     <button
@@ -381,7 +381,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                     onClick={() => setDraft({ ...draft, snoozeMinutes: mins })}
                     className={`min-h-[40px] rounded-md text-xs font-medium transition-colors ${
                       draft.snoozeMinutes === mins
-                        ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                        ? 'bg-[var(--accent)] text-[#FAF9F6]'
                         : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
                     }`}
                   >
@@ -398,9 +398,9 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                         key={lim}
                         type="button"
                         onClick={() => setDraft({ ...draft, maxSnoozes: lim })}
-                        className={`px-2.5 py-1 rounded text-xs font-medium ${
+                        className={`px-2.5 py-1 rounded text-xs font-medium transition-colors ${
                           draft.maxSnoozes === lim
-                            ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                            ? 'bg-[var(--accent)] text-[#FAF9F6]'
                             : 'text-[#66645E] dark:text-[#9C9A92] border border-black/10 dark:border-white/10'
                         }`}
                       >
@@ -437,9 +437,9 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                         key={delay}
                         type="button"
                         onClick={() => setDraft({ ...draft, wakeUpCheckDelayMin: delay })}
-                        className={`px-2.5 py-1 rounded font-medium ${
+                        className={`px-2.5 py-1 rounded font-medium transition-colors ${
                           draft.wakeUpCheckDelayMin === delay
-                            ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                            ? 'bg-[var(--accent)] text-[#FAF9F6]'
                             : 'border border-black/10 dark:border-white/10 text-[#66645E] dark:text-[#9C9A92]'
                         }`}
                       >
@@ -454,7 +454,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
         </form>
 
         {/* Footer Actions */}
-        <div className="px-6 py-4 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[#FAF9F6] dark:bg-[#141413]">
+        <div className="px-6 py-4 border-t border-black/10 dark:border-white/10 flex items-center justify-between gap-3 shrink-0 bg-[var(--bg-canvas)]">
           {!isNew && onDelete ? (
             <button
               type="button"

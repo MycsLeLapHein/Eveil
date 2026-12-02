@@ -41,7 +41,7 @@ import { SoundCatalogView } from './components/SoundCatalogView';
 import { MissionLabView } from './components/MissionLabView';
 import { OptionsView } from './components/OptionsView';
 import { CircularClockDial } from './components/CircularClockDial';
-import { ACCENT_PALETTES, AccentPaletteId, resolveAccentHex, ThemeMode } from './data/themes';
+import { ACCENT_PALETTES, AccentPaletteId, resolvePaletteTone, ThemeMode } from './data/themes';
 import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
   AndroidUpdateStatus,
@@ -168,7 +168,7 @@ export default function App() {
   const lastTriggeredStampRef = useRef<string>('');
   const muteRestoreTimerRef = useRef<number | null>(null);
 
-  // Sync theme mode (Clair / Sombre / Auto) & chosen accent palette with OS & Android system bars
+  // Sync theme mode (Clair / Sombre / Auto) & chosen harmonized color palette with OS & Android system bars
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -177,19 +177,25 @@ export default function App() {
       const root = document.documentElement;
       root.classList.toggle('dark', isDark);
 
-      // Update browser/PWA theme-color meta tag
-      const metaTheme = document.querySelector('meta[name="theme-color"]');
-      if (metaTheme) {
-        metaTheme.setAttribute('content', isDark ? '#141413' : '#FAF9F6');
-      }
-
-      // Sync Android status/nav bars & apply chosen accent palette
-      syncAndroidSystemBars(isDark);
+      const tone = resolvePaletteTone(accentPalette, isDark);
       const accentHex =
         accentPalette === 'vermillon' && themeMode === 'system'
-          ? (getAndroidSystemAccent(isDark) ?? resolveAccentHex('vermillon', isDark))
-          : resolveAccentHex(accentPalette, isDark);
+          ? (getAndroidSystemAccent(isDark) ?? tone.accent)
+          : tone.accent;
+
+      // Update browser/PWA theme-color meta tag to match harmonized canvas
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', tone.canvas);
+      }
+
+      // Sync Android status/nav bars & apply harmonized palette variables
+      syncAndroidSystemBars(isDark);
+      root.style.setProperty('--bg-canvas', tone.canvas);
+      root.style.setProperty('--bg-subtle', tone.subtle);
       root.style.setProperty('--accent', accentHex);
+      root.style.setProperty('--accent-soft', tone.accentSoft);
+      root.style.setProperty('--accent-border', tone.accentBorder);
     };
 
     applyTheme();
@@ -836,9 +842,9 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF9F6] text-[#181816] dark:bg-[#141413] dark:text-[#F4F3EF] transition-colors duration-200">
+    <div className="min-h-screen flex flex-col bg-[var(--bg-canvas)] text-[#181816] dark:text-[#F4F3EF] transition-colors duration-200">
       {/* Top Bar Contract: Exactly 3 zones (Wordmark — 4 Nav Links — 1 Primary Action) */}
-      <header className="sticky top-0 z-30 bg-[#FAF9F6]/92 dark:bg-[#141413]/92 backdrop-blur-md border-b border-black/10 dark:border-white/10">
+      <header className="sticky top-0 z-30 bg-[var(--bg-canvas)]/92 backdrop-blur-md border-b border-black/10 dark:border-white/10 transition-colors duration-200">
         <div className="max-w-6xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
           {/* Zone 1: Single-element Brand Wordmark */}
           <button
@@ -846,10 +852,10 @@ export default function App() {
             onClick={() => setActiveTab('alarms')}
             className="font-display text-2xl font-bold tracking-tight whitespace-nowrap shrink-0"
           >
-            Éveil
+            Éveil<span className="text-[var(--accent)]">.</span>
           </button>
 
-          {/* Zone 2: 4 clean single-line navigation links */}
+          {/* Zone 2: 5 clean single-line navigation links */}
           <nav
             aria-label="Navigation principale"
             className="hidden md:flex items-center gap-7 text-sm font-medium"
@@ -863,7 +869,7 @@ export default function App() {
                   onClick={() => setActiveTab(item.id)}
                   className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors duration-150 ${
                     active
-                      ? 'border-[var(--accent)] text-[#181816] dark:text-[#F4F3EF]'
+                      ? 'border-[var(--accent)] text-[var(--accent)]'
                       : 'border-transparent text-[#66645E] dark:text-[#9C9A92] hover:text-[#181816] dark:hover:text-[#F4F3EF]'
                   }`}
                 >
@@ -1026,7 +1032,7 @@ export default function App() {
                 <h1 className="font-display text-2xl sm:text-3xl font-semibold">
                   Vos alarmes
                 </h1>
-                <span className="text-xs text-[#66645E] dark:text-[#9C9A92] font-mono-tabular">
+                <span className="text-xs font-medium text-[var(--accent)] font-mono-tabular">
                   {alarms.filter((a) => a.enabled).length} / {alarms.length} actives
                 </span>
               </div>
@@ -1076,7 +1082,13 @@ export default function App() {
                           </div>
 
                           <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#66645E] dark:text-[#9C9A92]">
-                            <span className="text-[#181816] dark:text-[#F4F3EF] font-medium">
+                            <span
+                              className={`font-medium ${
+                                alarm.enabled
+                                  ? 'text-[var(--accent)]'
+                                  : 'text-[#66645E] dark:text-[#9C9A92]'
+                              }`}
+                            >
                               {formatDaysSummary(alarm.days)}
                             </span>
                             <span aria-hidden="true">·</span>
@@ -1229,7 +1241,7 @@ export default function App() {
       {/* Mobile Fixed Bottom Thumb Navigation (<= 64px height to respect 15% mobile sticky cap) */}
       <nav
         aria-label="Navigation mobile"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#FAF9F6]/95 dark:bg-[#141413]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-30 bg-[var(--bg-canvas)]/95 backdrop-blur-md border-t border-black/10 dark:border-white/10 transition-colors duration-200"
       >
         <div className="grid grid-cols-5 h-16">
           {navItems.map((item) => {
@@ -1239,13 +1251,19 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex flex-col items-center justify-center gap-1 text-[11px] font-medium transition-colors ${
+                className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors ${
                   active
                     ? 'text-[var(--accent)]'
                     : 'text-[#66645E] dark:text-[#9C9A92]'
                 }`}
               >
-                {item.icon}
+                <span
+                  className={`px-3 py-1 rounded-full transition-colors ${
+                    active ? 'bg-[var(--accent-soft)]' : ''
+                  }`}
+                >
+                  {item.icon}
+                </span>
                 <span>{item.label}</span>
               </button>
             );
@@ -1286,7 +1304,7 @@ export default function App() {
           aria-modal="true"
           aria-label="Vérification de réveil"
         >
-          <div className="w-full max-w-md rounded-xl bg-[#FAF9F6] dark:bg-[#141413] text-[#181816] dark:text-[#F4F3EF] border border-black/12 dark:border-white/12 p-7 space-y-5">
+          <div className="w-full max-w-md rounded-xl bg-[var(--bg-canvas)] text-[#181816] dark:text-[#F4F3EF] border border-[var(--accent-border)] p-7 space-y-5">
             <div className="text-xs font-medium text-[var(--accent)]">
               Vérification de réveil · {wakeCheckModal.check.alarmLabel}
             </div>

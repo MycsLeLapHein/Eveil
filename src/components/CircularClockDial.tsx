@@ -56,7 +56,16 @@ export const CircularClockDial: React.FC<CircularClockDialProps> = ({
           className="absolute inset-0 w-full h-full"
           aria-hidden="true"
         >
-          {/* Subtle 60 horological dial ticks */}
+          {/* Subtle harmonized dial face */}
+          <circle
+            cx={CENTER}
+            cy={CENTER}
+            r={RADIUS - 6}
+            fill="var(--accent-soft)"
+            fillOpacity="0.55"
+          />
+
+          {/* Subtle 60 horological dial ticks (12 major hours tinted in accent) */}
           {Array.from({ length: 60 }, (_, idx) => {
             const isMajor = idx % 5 === 0;
             const deg = idx * 6 - 90;
@@ -74,9 +83,9 @@ export const CircularClockDial: React.FC<CircularClockDialProps> = ({
                 y1={y1}
                 x2={x2}
                 y2={y2}
-                stroke="currentColor"
-                strokeOpacity={isMajor ? 0.28 : 0.11}
-                strokeWidth={isMajor ? 1.5 : 1}
+                stroke={isMajor ? 'var(--accent)' : 'currentColor'}
+                strokeOpacity={isMajor ? 0.55 : 0.13}
+                strokeWidth={isMajor ? 1.6 : 1}
                 strokeLinecap="round"
               />
             );
@@ -88,8 +97,8 @@ export const CircularClockDial: React.FC<CircularClockDialProps> = ({
             cy={CENTER}
             r={RADIUS}
             fill="none"
-            stroke="currentColor"
-            strokeOpacity="0.11"
+            stroke="var(--accent)"
+            strokeOpacity="0.16"
             strokeWidth="2"
           />
 
@@ -109,7 +118,7 @@ export const CircularClockDial: React.FC<CircularClockDialProps> = ({
           />
 
           {/* Crisp horological tip dot */}
-          <circle cx={tipX} cy={tipY} r="4.2" fill="var(--accent)" />
+          <circle cx={tipX} cy={tipY} r="4.5" fill="var(--accent)" />
         </svg>
 
         {/* Centered Horological Typography */}
@@ -126,7 +135,7 @@ export const CircularClockDial: React.FC<CircularClockDialProps> = ({
             <span className="font-mono-tabular text-5xl sm:text-[3.35rem] font-semibold tracking-tight leading-none">
               {clockHM}
             </span>
-            <span className="font-mono-tabular text-lg sm:text-xl text-[#66645E] dark:text-[#9C9A92]">
+            <span className="font-mono-tabular text-lg sm:text-xl font-medium text-[var(--accent)] opacity-85">
               :{clockSec}
             </span>
           </div>

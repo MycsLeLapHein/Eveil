@@ -121,7 +121,11 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
         <div className="space-y-2">
           <div className="flex items-center justify-between text-xs text-[#66645E] dark:text-[#9C9A92]">
             <span>Signal audio en direct</span>
-            <span className="font-mono-tabular">
+            <span
+              className={`font-mono-tabular ${
+                playingRingtone || playingAmbient ? 'text-[var(--accent)] font-medium' : ''
+              }`}
+            >
               {playingRingtone
                 ? RINGTONES.find((r) => r.id === playingRingtone)?.name
                 : playingAmbient
@@ -129,7 +133,7 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
                 : 'En veille'}
             </span>
           </div>
-          <div className="rounded-lg bg-[#F2F0EA] dark:bg-[#1D1C1A] border border-black/8 dark:border-white/8 p-3">
+          <div className="rounded-lg bg-[var(--bg-subtle)] border border-[var(--accent-border)] p-3">
             <canvas ref={canvasRef} width={360} height={84} className="w-full h-[84px] block" />
           </div>
         </div>
@@ -168,7 +172,9 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
               return (
                 <div
                   key={r.id}
-                  className="py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4"
+                  className={`py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 transition-colors ${
+                    isPlaying ? 'bg-[var(--accent-soft)] -mx-3 px-3 rounded-lg' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <button
@@ -223,7 +229,9 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
               return (
                 <div
                   key={a.id}
-                  className="py-4 flex items-center justify-between gap-4"
+                  className={`py-4 flex items-center justify-between gap-4 transition-colors ${
+                    isPlaying ? 'bg-[var(--accent-soft)] -mx-3 px-3 rounded-lg' : ''
+                  }`}
                 >
                   <div className="flex items-center gap-4 min-w-0">
                     <button

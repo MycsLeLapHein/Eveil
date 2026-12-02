@@ -93,7 +93,7 @@ export const MissionLabView: React.FC<MissionLabViewProps> = ({ defaultRingtone 
           <span className="block text-xs font-medium text-[#66645E] dark:text-[#9C9A92]">
             Niveau d’essai
           </span>
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-md bg-[#F2F0EA] dark:bg-[#1D1C1A]">
+          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-md bg-[var(--bg-subtle)]">
             {(['easy', 'medium', 'hard'] as const).map((d) => (
               <button
                 key={d}
@@ -101,7 +101,7 @@ export const MissionLabView: React.FC<MissionLabViewProps> = ({ defaultRingtone 
                 onClick={() => setDifficulty(d)}
                 className={`min-h-[38px] rounded text-xs font-medium transition-colors ${
                   difficulty === d
-                    ? 'bg-[#181816] text-[#FAF9F6] dark:bg-[#F4F3EF] dark:text-[#141413]'
+                    ? 'bg-[var(--accent)] text-[#FAF9F6]'
                     : 'text-[#66645E] dark:text-[#9C9A92]'
                 }`}
               >
@@ -138,7 +138,7 @@ export const MissionLabView: React.FC<MissionLabViewProps> = ({ defaultRingtone 
           >
             <div className="space-y-1.5 max-w-xl">
               <div className="flex items-baseline gap-3">
-                <span className="font-mono-tabular text-xs text-[#66645E] dark:text-[#9C9A92]">
+                <span className="font-mono-tabular text-xs font-semibold text-[var(--accent)]">
                   {item.number}.
                 </span>
                 <h3 className="font-display text-xl font-semibold">
@@ -171,7 +171,7 @@ export const MissionLabView: React.FC<MissionLabViewProps> = ({ defaultRingtone 
           onClick={closePractice}
         >
           <div
-            className="w-full max-w-lg rounded-xl bg-[#FAF9F6] dark:bg-[#141413] text-[#181816] dark:text-[#F4F3EF] border border-black/12 dark:border-white/12 p-6 sm:p-7 space-y-5"
+            className="w-full max-w-lg rounded-xl bg-[var(--bg-canvas)] text-[#181816] dark:text-[#F4F3EF] border border-[var(--accent-border)] p-6 sm:p-7 space-y-5"
             onClick={(e) => e.stopPropagation()}
             role="dialog"
             aria-modal="true"

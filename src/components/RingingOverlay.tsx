@@ -62,7 +62,7 @@ export const RingingOverlay: React.FC<RingingOverlayProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-[#FAF9F6] dark:bg-[#141413] text-[#181816] dark:text-[#F4F3EF] overflow-y-auto"
+      className="fixed inset-0 z-50 bg-[var(--bg-canvas)] text-[#181816] dark:text-[#F4F3EF] overflow-y-auto"
       role="dialog"
       aria-modal="true"
       aria-label={`Alarme active : ${alarm.label}`}
