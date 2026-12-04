@@ -51,7 +51,7 @@ object WatchNotifier {
         manager.createNotificationChannel(channel)
     }
 
-    fun startRingingPulses(context: Context, label: String) {
+    fun startRingingPulses(context: Context, label: String, alarmId: String? = null) {
         stop(context)
         val appCtx = context.applicationContext
         ensureChannel(appCtx)
@@ -65,7 +65,7 @@ object WatchNotifier {
                 } else {
                     "Alarme toujours active (rappel #$pulseCount)"
                 }
-                postWatchNotification(appCtx, "Éveil · $label", subtitle)
+                postWatchNotification(appCtx, "Éveil · $label", subtitle, alarmId)
                 handler.postDelayed(this, PULSE_INTERVAL_MS)
             }
         }
@@ -76,7 +76,7 @@ object WatchNotifier {
     fun sendSinglePulse(context: Context, title: String, body: String) {
         val appCtx = context.applicationContext
         ensureChannel(appCtx)
-        postWatchNotification(appCtx, title, body)
+        postWatchNotification(appCtx, title, body, null)
     }
 
     fun stop(context: Context) {
@@ -89,7 +89,12 @@ object WatchNotifier {
         }
     }
 
-    private fun postWatchNotification(context: Context, title: String, body: String) {
+    private fun postWatchNotification(
+        context: Context,
+        title: String,
+        body: String,
+        alarmId: String?
+    ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
                 context,
@@ -101,6 +106,12 @@ object WatchNotifier {
         // Cancel before reposting so Zepp / Garmin / Wearable treats each pulse as a fresh wrist alert
         val nm = NotificationManagerCompat.from(context)
         nm.cancel(WATCH_NOTIFICATION_ID)
+
+        val openAppPendingIntent = MainActivity.createOpenAppPendingIntent(
+            context = context,
+            requestCode = WATCH_NOTIFICATION_ID,
+            alarmId = alarmId
+        )
 
         val wearableExtender = NotificationCompat.WearableExtender()
             .setHintScreenTimeout(NotificationCompat.WearableExtender.SCREEN_TIMEOUT_LONG)
@@ -115,6 +126,7 @@ object WatchNotifier {
             .setLocalOnly(false)
             .setOnlyAlertOnce(false)
             .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent)
             .setVibrate(longArrayOf(0, 450, 180, 450, 180, 450))
             .setWhen(System.currentTimeMillis())
             .extend(wearableExtender)

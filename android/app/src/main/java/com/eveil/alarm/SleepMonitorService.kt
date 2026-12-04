@@ -474,14 +474,10 @@ class SleepMonitorService : Service() {
     }
 
     private fun buildNotification(useMic: Boolean): Notification {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val pi = PendingIntent.getActivity(
-            this,
-            501,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val pi = MainActivity.createOpenAppPendingIntent(
+            context = this,
+            requestCode = 501,
+            openTab = "tracking"
         )
         val text = if (useMic) {
             "Enregistrement des bruits nocturnes actif · 100 % local"

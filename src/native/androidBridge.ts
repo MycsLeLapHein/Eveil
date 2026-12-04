@@ -106,6 +106,7 @@ declare global {
   interface Window {
     EveilAndroid?: EveilAndroidNative;
     __eveilNativeTriggerAlarm?: (alarmId: string) => void;
+    __eveilNativeOpenTab?: (tab: string) => void;
   }
 }
 
