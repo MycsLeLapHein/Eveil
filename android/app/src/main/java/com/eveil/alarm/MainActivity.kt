@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.KeyguardManager
+import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -40,6 +41,7 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingAlarmIdToTrigger: String? = null
+    private var pendingTabToOpen: String? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var webReady = false
     private var startupUpdateChecked = false
@@ -302,16 +304,33 @@ class MainActivity : AppCompatActivity() {
             AntiCheatPrefs.isAlarmRinging = true
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             pendingAlarmIdToTrigger = alarmId
-            flushPendingTrigger()
         }
+        val targetTab = intent?.getStringExtra(EXTRA_OPEN_TAB)
+        if (!targetTab.isNullOrEmpty()) {
+            pendingTabToOpen = targetTab
+        }
+        flushPendingTrigger()
     }
 
     private fun flushPendingTrigger() {
-        val id = pendingAlarmIdToTrigger ?: return
         if (!webReady) return
+        val tab = pendingTabToOpen
+        if (tab != null) {
+            pendingTabToOpen = null
+            val escapedTab = JSONObject.quote(tab)
+            runOnUiThread {
+                if (!::webView.isInitialized) return@runOnUiThread
+                webView.evaluateJavascript(
+                    "window.__eveilNativeOpenTab && window.__eveilNativeOpenTab($escapedTab);",
+                    null
+                )
+            }
+        }
+        val id = pendingAlarmIdToTrigger ?: return
         pendingAlarmIdToTrigger = null
         val escaped = JSONObject.quote(id)
         runOnUiThread {
+            if (!::webView.isInitialized) return@runOnUiThread
             webView.evaluateJavascript(
                 "window.__eveilNativeTriggerAlarm && window.__eveilNativeTriggerAlarm($escaped);",
                 null
@@ -684,9 +703,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_OPEN_TAB = "extra_open_tab"
+
         private const val REQ_NOTIFICATIONS = 1001
         private const val REQ_RECORD_AUDIO = 1002
         private const val REQ_CAMERA = 1003
         private const val REQ_WEB_MEDIA_PERMS = 1004
+
+        fun createOpenAppIntent(
+            context: Context,
+            openTab: String? = null,
+            alarmId: String? = null
+        ): Intent {
+            return Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_MAIN
+                addCategory(Intent.CATEGORY_LAUNCHER)
+                `package` = context.packageName
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                if (!openTab.isNullOrEmpty()) {
+                    putExtra(EXTRA_OPEN_TAB, openTab)
+                }
+                if (!alarmId.isNullOrEmpty()) {
+                    putExtra(AlarmForegroundService.EXTRA_ALARM_ID, alarmId)
+                }
+            }
+        }
+
+        fun createOpenAppPendingIntent(
+            context: Context,
+            requestCode: Int,
+            openTab: String? = null,
+            alarmId: String? = null
+        ): PendingIntent {
+            val intent = createOpenAppIntent(context, openTab = openTab, alarmId = alarmId)
+            return PendingIntent.getActivity(
+                context,
+                requestCode,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
     }
 }

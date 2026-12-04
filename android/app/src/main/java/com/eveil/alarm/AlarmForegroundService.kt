@@ -44,18 +44,15 @@ class AlarmForegroundService : Service() {
         acquireWakeLock()
         createChannel()
 
-        val fullScreenIntent = Intent(this, MainActivity::class.java).apply {
-            this.flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra(EXTRA_ALARM_ID, alarmId)
-        }
+        val fullScreenIntent = MainActivity.createOpenAppIntent(
+            context = this,
+            alarmId = alarmId
+        )
 
-        val fullScreenPendingIntent = PendingIntent.getActivity(
-            this,
-            alarmId.hashCode(),
-            fullScreenIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val fullScreenPendingIntent = MainActivity.createOpenAppPendingIntent(
+            context = this,
+            requestCode = alarmId.hashCode(),
+            alarmId = alarmId
         )
 
         val notification: Notification = NotificationCompat.Builder(this, CHANNEL_ID)
@@ -81,7 +78,7 @@ class AlarmForegroundService : Service() {
         )
 
         if (watchVibration) {
-            WatchNotifier.startRingingPulses(this, label)
+            WatchNotifier.startRingingPulses(this, label, alarmId)
         }
 
         // Bring UI above other apps & lock screen immediately

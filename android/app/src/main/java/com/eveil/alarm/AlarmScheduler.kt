@@ -62,11 +62,10 @@ object AlarmScheduler {
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                 )
 
-                val showIntent = PendingIntent.getActivity(
-                    context,
-                    id.hashCode() + 1,
-                    Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                val showIntent = MainActivity.createOpenAppPendingIntent(
+                    context = context,
+                    requestCode = id.hashCode() + 1,
+                    openTab = "alarms"
                 )
 
                 val info = AlarmManager.AlarmClockInfo(triggerAt, showIntent)

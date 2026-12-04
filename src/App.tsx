@@ -397,6 +397,24 @@ export default function App() {
     };
   }, []);
 
+  // Allow native Android notification taps to open a specific tab (e.g., 'tracking' or 'alarms')
+  useEffect(() => {
+    window.__eveilNativeOpenTab = (tab: string) => {
+      if (
+        tab === 'alarms' ||
+        tab === 'missions' ||
+        tab === 'tracking' ||
+        tab === 'sounds' ||
+        tab === 'options'
+      ) {
+        setActiveTab(tab);
+      }
+    };
+    return () => {
+      delete window.__eveilNativeOpenTab;
+    };
+  }, []);
+
   // Receive background alarm trigger from Android MainActivity over lock screen / other apps
   useEffect(() => {
     window.__eveilNativeTriggerAlarm = (alarmId: string) => {
