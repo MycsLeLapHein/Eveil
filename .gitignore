@@ -6,3 +6,6 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# Captures d'écran AI Studio (ne pas publier)
+public/assets/aistudio/
