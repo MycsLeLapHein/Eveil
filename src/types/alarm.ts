@@ -10,14 +10,25 @@ export type MissionType =
 
 export type MissionDifficulty = 'easy' | 'medium' | 'hard';
 
-export type RingtoneId =
+export type ConcreteRingtoneId =
   | 'aube-carillon'
   | 'braun-bip'
   | 'sirene-intense'
   | 'clairiere'
   | 'radar-pulse'
   | 'cloche-bronze'
-  | 'fanfare-matin';
+  | 'fanfare-matin'
+  | 'gouttes-cristal'
+  | 'marimba-soleil'
+  | 'chant-oiseaux'
+  | 'klaxon-digital'
+  | 'harpe-zen'
+  | 'tambours-aube'
+  | 'boite-musique'
+  | 'laser-arcade';
+
+/** 'aleatoire' = une sonnerie concrète est tirée au hasard au moment où le réveil sonne. */
+export type RingtoneId = ConcreteRingtoneId | 'aleatoire';
 
 export type AmbientSoundId =
   | 'pluie-douce'
@@ -48,7 +59,7 @@ export interface RingtoneMeta {
   id: RingtoneId;
   name: string;
   character: string;
-  intensity: 'Douce' | 'Modérée' | 'Forte';
+  intensity: 'Douce' | 'Modérée' | 'Forte' | 'Surprise';
   tempoLabel: string;
 }
 

@@ -1,9 +1,33 @@
-import { AmbientSoundId, RingtoneId } from '../types/alarm';
+import { AmbientSoundId, ConcreteRingtoneId, RingtoneId } from '../types/alarm';
 import {
   playNativeCheckChime,
   startNativeAlarmSound,
   stopNativeAlarmSound,
 } from '../native/androidBridge';
+
+export const RANDOM_RINGTONE_ID = 'aleatoire';
+
+export const CONCRETE_RINGTONE_IDS: ConcreteRingtoneId[] = [
+  'aube-carillon',
+  'braun-bip',
+  'sirene-intense',
+  'clairiere',
+  'radar-pulse',
+  'cloche-bronze',
+  'fanfare-matin',
+  'gouttes-cristal',
+  'marimba-soleil',
+  'chant-oiseaux',
+  'klaxon-digital',
+  'harpe-zen',
+  'tambours-aube',
+  'boite-musique',
+  'laser-arcade',
+];
+
+export function pickRandomRingtone(): ConcreteRingtoneId {
+  return CONCRETE_RINGTONE_IDS[Math.floor(Math.random() * CONCRETE_RINGTONE_IDS.length)];
+}
 
 class SoundEngine {
   private ctx: AudioContext | null = null;
@@ -13,6 +37,7 @@ class SoundEngine {
   private alarmInterval: number | null = null;
   private alarmActive = false;
   private activeRingtone: RingtoneId | null = null;
+  private lastRandomPick: ConcreteRingtoneId | null = null;
   private vibrateInterval: number | null = null;
 
   private ambientNodes: AudioNode[] = [];
@@ -56,14 +81,25 @@ class SoundEngine {
       watchVibration?: boolean;
       label?: string;
       isActiveAlarm?: boolean;
+      /** Avec 'aleatoire' : réutilise le dernier tirage (reprise après sourdine, changement de volume). */
+      reuseRandomPick?: boolean;
     } = {}
   ): void {
+    // 'aleatoire' is resolved here, at the moment the sound starts, never when the alarm is saved.
+    let concreteId: ConcreteRingtoneId;
+    if (id === RANDOM_RINGTONE_ID) {
+      concreteId =
+        options.reuseRandomPick && this.lastRandomPick ? this.lastRandomPick : pickRandomRingtone();
+      this.lastRandomPick = concreteId;
+    } else {
+      concreteId = id;
+    }
     const targetVolume = Math.min(1, Math.max(0.15, options.volume ?? 0.8));
 
     // Inside Android APK: route directly to native USAGE_ALARM (STREAM_ALARM) + optional smartwatch relay
     if (
       startNativeAlarmSound(
-        id,
+        concreteId,
         targetVolume,
         Boolean(options.crescendo),
         Boolean(options.vibrate),
@@ -99,10 +135,10 @@ class SoundEngine {
 
       const triggerPattern = () => {
         if (!this.alarmActive || !this.ctx || !this.masterGain) return;
-        this.scheduleRingtoneCycle(id, this.ctx, this.masterGain);
+        this.scheduleRingtoneCycle(concreteId, this.ctx, this.masterGain);
       };
 
-      const cycleMs = this.getCycleDurationMs(id);
+      const cycleMs = this.getCycleDurationMs(concreteId);
       triggerPattern();
       this.alarmInterval = window.setInterval(triggerPattern, cycleMs);
     };
@@ -301,7 +337,7 @@ class SoundEngine {
     }, 350);
   }
 
-  private getCycleDurationMs(id: RingtoneId): number {
+  private getCycleDurationMs(id: ConcreteRingtoneId): number {
     switch (id) {
       case 'aube-carillon':
         return 2200;
@@ -317,6 +353,22 @@ class SoundEngine {
         return 2600;
       case 'fanfare-matin':
         return 2000;
+      case 'gouttes-cristal':
+        return 2400;
+      case 'marimba-soleil':
+        return 2200;
+      case 'chant-oiseaux':
+        return 2600;
+      case 'klaxon-digital':
+        return 1000;
+      case 'harpe-zen':
+        return 3200;
+      case 'tambours-aube':
+        return 1950;
+      case 'boite-musique':
+        return 2800;
+      case 'laser-arcade':
+        return 1300;
     }
   }
 
@@ -345,7 +397,34 @@ class SoundEngine {
     osc.stop(start + duration + 0.03);
   }
 
-  private scheduleRingtoneCycle(id: RingtoneId, ctx: AudioContext, dest: AudioNode): void {
+  private scheduleSweep(
+    ctx: AudioContext,
+    dest: AudioNode,
+    fromFreq: number,
+    toFreq: number,
+    startOffset: number,
+    duration: number,
+    type: OscillatorType,
+    peakGain: number
+  ): void {
+    const start = ctx.currentTime + startOffset;
+    const osc = ctx.createOscillator();
+    const env = ctx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(fromFreq, start);
+    osc.frequency.exponentialRampToValueAtTime(toFreq, start + duration);
+
+    env.gain.setValueAtTime(0.0001, start);
+    env.gain.exponentialRampToValueAtTime(peakGain, start + 0.01);
+    env.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+    osc.connect(env);
+    env.connect(dest);
+    osc.start(start);
+    osc.stop(start + duration + 0.03);
+  }
+
+  private scheduleRingtoneCycle(id: ConcreteRingtoneId, ctx: AudioContext, dest: AudioNode): void {
     switch (id) {
       case 'aube-carillon': {
         // Warm rising bell arpeggio: C5, E5, G5, B5, D6
@@ -445,6 +524,112 @@ class SoundEngine {
         steps.forEach((s) => {
           this.scheduleTone(ctx, dest, s.f, s.t, s.d, 'sawtooth', 0.16);
           this.scheduleTone(ctx, dest, s.f, s.t, s.d, 'triangle', 0.24);
+        });
+        break;
+      }
+      case 'gouttes-cristal': {
+        // Falling glassy droplets (pentatonic, high register)
+        const drops = [
+          { f: 2093.0, t: 0 },
+          { f: 1760.0, t: 0.18 },
+          { f: 2349.32, t: 0.42 },
+          { f: 1567.98, t: 0.6 },
+          { f: 1975.53, t: 0.95 },
+          { f: 1318.51, t: 1.2 },
+        ];
+        drops.forEach((d) => {
+          this.scheduleTone(ctx, dest, d.f, d.t, 0.45, 'sine', 0.3);
+          this.scheduleTone(ctx, dest, d.f * 2.76, d.t, 0.12, 'sine', 0.05);
+        });
+        break;
+      }
+      case 'marimba-soleil': {
+        // Woody bouncing melody: C5 E5 G5 E5 A5 G5 C6
+        const notes = [
+          { f: 523.25, t: 0 },
+          { f: 659.25, t: 0.2 },
+          { f: 783.99, t: 0.4 },
+          { f: 659.25, t: 0.6 },
+          { f: 880.0, t: 0.8 },
+          { f: 783.99, t: 1.0 },
+          { f: 1046.5, t: 1.25 },
+        ];
+        notes.forEach((n) => {
+          this.scheduleTone(ctx, dest, n.f, n.t, 0.3, 'triangle', 0.34);
+          this.scheduleTone(ctx, dest, n.f * 4, n.t, 0.06, 'sine', 0.08);
+        });
+        break;
+      }
+      case 'chant-oiseaux': {
+        // Gliding chirps imitating a garden at dawn
+        const chirps = [
+          { a: 2600, b: 3900, t: 0, d: 0.09 },
+          { a: 2700, b: 4100, t: 0.13, d: 0.09 },
+          { a: 3200, b: 2200, t: 0.4, d: 0.22 },
+          { a: 2400, b: 3600, t: 1.0, d: 0.08 },
+          { a: 2500, b: 3800, t: 1.11, d: 0.08 },
+          { a: 2600, b: 4000, t: 1.22, d: 0.08 },
+          { a: 3600, b: 2600, t: 1.55, d: 0.3 },
+        ];
+        chirps.forEach((c) => {
+          this.scheduleSweep(ctx, dest, c.a, c.b, c.t, c.d, 'sine', 0.26);
+        });
+        break;
+      }
+      case 'klaxon-digital': {
+        // Fast two-tone square horn
+        [0, 0.25, 0.5, 0.75].forEach((offset, i) => {
+          this.scheduleTone(ctx, dest, i % 2 === 0 ? 880 : 659.25, offset, 0.2, 'square', 0.18);
+        });
+        break;
+      }
+      case 'harpe-zen': {
+        // Wide A minor 9 arpeggio with long resonance
+        const notes = [220.0, 329.63, 440.0, 493.88, 523.25, 659.25, 987.77];
+        notes.forEach((f, i) => {
+          this.scheduleTone(ctx, dest, f, i * 0.16, 2.2, 'sine', 0.22);
+          this.scheduleTone(ctx, dest, f * 2, i * 0.16, 0.6, 'triangle', 0.04);
+        });
+        break;
+      }
+      case 'tambours-aube': {
+        // Low pitch-dropping drum hits with an accent at the end
+        const hits = [
+          { t: 0, g: 0.6 },
+          { t: 0.24, g: 0.4 },
+          { t: 0.48, g: 0.6 },
+          { t: 0.84, g: 0.45 },
+          { t: 0.96, g: 0.45 },
+          { t: 1.2, g: 0.7 },
+        ];
+        hits.forEach((h) => {
+          this.scheduleSweep(ctx, dest, 160, 48, h.t, 0.32, 'sine', h.g);
+          this.scheduleTone(ctx, dest, 330, h.t, 0.05, 'triangle', h.g * 0.25);
+        });
+        break;
+      }
+      case 'boite-musique': {
+        // Tinkling music-box tune (high sine + bell overtone)
+        const notes = [
+          { f: 1318.51, t: 0 },
+          { f: 1174.66, t: 0.25 },
+          { f: 1046.5, t: 0.5 },
+          { f: 1174.66, t: 0.75 },
+          { f: 1318.51, t: 1.0 },
+          { f: 1318.51, t: 1.25 },
+          { f: 1318.51, t: 1.5 },
+        ];
+        notes.forEach((n) => {
+          this.scheduleTone(ctx, dest, n.f, n.t, 0.7, 'sine', 0.26);
+          this.scheduleTone(ctx, dest, n.f * 3, n.t, 0.2, 'sine', 0.05);
+        });
+        break;
+      }
+      case 'laser-arcade': {
+        // Retro descending laser bursts
+        [0, 0.18, 0.36, 0.7].forEach((offset, i) => {
+          const top = i === 3 ? 2400 : 1800;
+          this.scheduleSweep(ctx, dest, top, 220, offset, i === 3 ? 0.4 : 0.16, 'square', 0.14);
         });
         break;
       }

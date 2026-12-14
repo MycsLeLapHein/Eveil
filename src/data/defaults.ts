@@ -24,6 +24,13 @@ export const DAY_LETTER: Record<DayOfWeek, string> = {
 
 export const RINGTONES: RingtoneMeta[] = [
   {
+    id: 'aleatoire',
+    name: 'Aléatoire',
+    character: 'Une sonnerie tirée au hasard au moment du réveil, la surprise reste entière',
+    intensity: 'Surprise',
+    tempoLabel: '? BPM',
+  },
+  {
     id: 'aube-carillon',
     name: 'Carillon d’aube',
     character: 'Arpège clair de cloches harmoniques, montée régulière',
@@ -71,6 +78,62 @@ export const RINGTONES: RingtoneMeta[] = [
     character: 'Motif rythmique cuivré en quinte montante',
     intensity: 'Forte',
     tempoLabel: '116 BPM',
+  },
+  {
+    id: 'gouttes-cristal',
+    name: 'Gouttes de cristal',
+    character: 'Perles aiguës qui tombent comme une pluie de verre',
+    intensity: 'Douce',
+    tempoLabel: '84 BPM',
+  },
+  {
+    id: 'marimba-soleil',
+    name: 'Marimba solaire',
+    character: 'Mélodie boisée et sautillante pour un lever joyeux',
+    intensity: 'Modérée',
+    tempoLabel: '110 BPM',
+  },
+  {
+    id: 'chant-oiseaux',
+    name: 'Chant d’oiseaux',
+    character: 'Gazouillis glissants qui imitent un matin au jardin',
+    intensity: 'Douce',
+    tempoLabel: 'Libre',
+  },
+  {
+    id: 'klaxon-digital',
+    name: 'Klaxon digital',
+    character: 'Alternance rapide de deux notes carrées, impossible à ignorer',
+    intensity: 'Forte',
+    tempoLabel: '160 BPM',
+  },
+  {
+    id: 'harpe-zen',
+    name: 'Harpe zen',
+    character: 'Arpège ample et lumineux aux longues résonances',
+    intensity: 'Douce',
+    tempoLabel: '66 BPM',
+  },
+  {
+    id: 'tambours-aube',
+    name: 'Tambours de l’aube',
+    character: 'Frappes graves et rythmées qui montent en énergie',
+    intensity: 'Modérée',
+    tempoLabel: '124 BPM',
+  },
+  {
+    id: 'boite-musique',
+    name: 'Boîte à musique',
+    character: 'Petite ritournelle tintée, douce et nostalgique',
+    intensity: 'Douce',
+    tempoLabel: '96 BPM',
+  },
+  {
+    id: 'laser-arcade',
+    name: 'Laser arcade',
+    character: 'Rafales de balayages descendants façon jeu vidéo rétro',
+    intensity: 'Forte',
+    tempoLabel: '140 BPM',
   },
 ];
 
