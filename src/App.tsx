@@ -739,6 +739,7 @@ export default function App() {
         watchVibration: ringingState.alarm.watchVibration ?? true,
         label: ringingState.alarm.label,
         isActiveAlarm: true,
+        reuseRandomPick: true,
       });
       setRingMuted(false);
     } else {
@@ -753,6 +754,7 @@ export default function App() {
           watchVibration: ringingState.alarm.watchVibration ?? true,
           label: ringingState.alarm.label,
           isActiveAlarm: true,
+          reuseRandomPick: true,
         });
       }, 10_000);
     }

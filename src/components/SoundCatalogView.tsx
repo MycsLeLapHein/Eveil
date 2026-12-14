@@ -101,7 +101,7 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
     if (playingAmbient) {
       soundEngine.setAmbientVolume(v * 0.65);
     } else if (playingRingtone) {
-      soundEngine.startRingtone(playingRingtone, { volume: v, crescendo: false });
+      soundEngine.startRingtone(playingRingtone, { volume: v, crescendo: false, reuseRandomPick: true });
     }
   };
 

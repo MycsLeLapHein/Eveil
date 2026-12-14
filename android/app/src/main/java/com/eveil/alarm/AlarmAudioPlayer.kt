@@ -23,6 +23,30 @@ import kotlin.math.sin
  * by a previous stop call.
  */
 object AlarmAudioPlayer {
+    const val RANDOM_RINGTONE_ID = "aleatoire"
+
+    val CONCRETE_RINGTONE_IDS = listOf(
+        "aube-carillon",
+        "braun-bip",
+        "sirene-intense",
+        "clairiere",
+        "radar-pulse",
+        "cloche-bronze",
+        "fanfare-matin",
+        "gouttes-cristal",
+        "marimba-soleil",
+        "chant-oiseaux",
+        "klaxon-digital",
+        "harpe-zen",
+        "tambours-aube",
+        "boite-musique",
+        "laser-arcade"
+    )
+
+    /** "aleatoire" is resolved when the alarm actually starts ringing, never when it is saved. */
+    fun resolveRingtoneId(ringtoneId: String): String =
+        if (ringtoneId == RANDOM_RINGTONE_ID) CONCRETE_RINGTONE_IDS.random() else ringtoneId
+
     private val sessionCounter = AtomicInteger(0)
     private val lock = Any()
 
@@ -50,7 +74,7 @@ object AlarmAudioPlayer {
 
         val appCtx = context.applicationContext
         val sampleRate = 44100
-        val cyclePcm = generateCyclePcm(ringtoneId, sampleRate)
+        val cyclePcm = generateCyclePcm(resolveRingtoneId(ringtoneId), sampleRate)
         val clampedTarget = volume.coerceIn(0.2f, 1.0f)
 
         val attributes = AudioAttributes.Builder()
@@ -299,6 +323,14 @@ object AlarmAudioPlayer {
             "radar-pulse" -> 1.35
             "cloche-bronze" -> 2.60
             "fanfare-matin" -> 2.00
+            "gouttes-cristal" -> 2.40
+            "marimba-soleil" -> 2.20
+            "chant-oiseaux" -> 2.60
+            "klaxon-digital" -> 1.00
+            "harpe-zen" -> 3.20
+            "tambours-aube" -> 1.95
+            "boite-musique" -> 2.80
+            "laser-arcade" -> 1.30
             else -> 2.20
         }
         val buf = ShortArray((sr * durationSec).toInt())
@@ -348,6 +380,65 @@ object AlarmAudioPlayer {
                 addTone(buf, sr, 659.25, 0.44, 0.22, 0.40, "triangle")
                 addTone(buf, sr, 783.99, 0.70, 0.65, 0.45, "triangle")
             }
+            "gouttes-cristal" -> {
+                listOf(
+                    0.0 to 2093.0, 0.18 to 1760.0, 0.42 to 2349.32,
+                    0.60 to 1567.98, 0.95 to 1975.53, 1.20 to 1318.51
+                ).forEach { (t, f) ->
+                    addTone(buf, sr, f, t, 0.45, 0.38, "sine")
+                    addTone(buf, sr, f * 2.76, t, 0.12, 0.06, "sine")
+                }
+            }
+            "marimba-soleil" -> {
+                listOf(
+                    0.0 to 523.25, 0.20 to 659.25, 0.40 to 783.99, 0.60 to 659.25,
+                    0.80 to 880.0, 1.00 to 783.99, 1.25 to 1046.5
+                ).forEach { (t, f) ->
+                    addTone(buf, sr, f, t, 0.30, 0.42, "triangle")
+                    addTone(buf, sr, f * 4.0, t, 0.06, 0.08, "sine")
+                }
+            }
+            "chant-oiseaux" -> {
+                addSweep(buf, sr, 2600.0, 3900.0, 0.0, 0.09, 0.36)
+                addSweep(buf, sr, 2700.0, 4100.0, 0.13, 0.09, 0.36)
+                addSweep(buf, sr, 3200.0, 2200.0, 0.40, 0.22, 0.36)
+                addSweep(buf, sr, 2400.0, 3600.0, 1.00, 0.08, 0.36)
+                addSweep(buf, sr, 2500.0, 3800.0, 1.11, 0.08, 0.36)
+                addSweep(buf, sr, 2600.0, 4000.0, 1.22, 0.08, 0.36)
+                addSweep(buf, sr, 3600.0, 2600.0, 1.55, 0.30, 0.36)
+            }
+            "klaxon-digital" -> {
+                listOf(0.0, 0.25, 0.50, 0.75).forEachIndexed { i, t ->
+                    addTone(buf, sr, if (i % 2 == 0) 880.0 else 659.25, t, 0.20, 0.34, "square")
+                }
+            }
+            "harpe-zen" -> {
+                listOf(220.0, 329.63, 440.0, 493.88, 523.25, 659.25, 987.77).forEachIndexed { i, f ->
+                    addTone(buf, sr, f, i * 0.16, 2.20, 0.26, "sine")
+                }
+            }
+            "tambours-aube" -> {
+                listOf(0.0 to 0.7, 0.24 to 0.5, 0.48 to 0.7, 0.84 to 0.55, 0.96 to 0.55, 1.20 to 0.8)
+                    .forEach { (t, g) ->
+                        addSweep(buf, sr, 160.0, 48.0, t, 0.32, g)
+                        addTone(buf, sr, 330.0, t, 0.05, g * 0.25, "triangle")
+                    }
+            }
+            "boite-musique" -> {
+                listOf(
+                    0.0 to 1318.51, 0.25 to 1174.66, 0.50 to 1046.5, 0.75 to 1174.66,
+                    1.00 to 1318.51, 1.25 to 1318.51, 1.50 to 1318.51
+                ).forEach { (t, f) ->
+                    addTone(buf, sr, f, t, 0.70, 0.36, "sine")
+                    addTone(buf, sr, f * 3.0, t, 0.20, 0.06, "sine")
+                }
+            }
+            "laser-arcade" -> {
+                listOf(0.0, 0.18, 0.36, 0.70).forEachIndexed { i, t ->
+                    val top = if (i == 3) 2400.0 else 1800.0
+                    addSweep(buf, sr, top, 220.0, t, if (i == 3) 0.40 else 0.16, 0.30, "square")
+                }
+            }
             else -> {
                 // aube-carillon
                 listOf(523.25, 659.25, 783.99, 987.77, 1174.66).forEachIndexed { i, f ->
@@ -357,6 +448,35 @@ object AlarmAudioPlayer {
             }
         }
         return buf
+    }
+
+    /** Exponential frequency glide (chirps, drums, lasers) with a short attack and decay. */
+    private fun addSweep(
+        buf: ShortArray,
+        sr: Int,
+        fromFreq: Double,
+        toFreq: Double,
+        startSec: Double,
+        durSec: Double,
+        amp: Double,
+        wave: String = "sine"
+    ) {
+        val startIdx = (startSec * sr).toInt().coerceAtLeast(0)
+        val count = (durSec * sr).toInt()
+        val endIdx = (startIdx + count).coerceAtMost(buf.size)
+        var phase = 0.0
+        for (i in startIdx until endIdx) {
+            val t = (i - startIdx).toDouble() / sr
+            val progress = (t / durSec).coerceIn(0.0, 1.0)
+            val freq = fromFreq * Math.pow(toFreq / fromFreq, progress)
+            phase += 2.0 * PI * freq / sr
+            val attack = (t / 0.01).coerceIn(0.0, 1.0)
+            val decay = exp(-3.8 * progress)
+            val raw = sin(phase)
+            val sample = if (wave == "square") (if (raw >= 0) 1.0 else -1.0) else raw
+            val mixed = buf[i].toDouble() + sample * amp * attack * decay * Short.MAX_VALUE
+            buf[i] = mixed.coerceIn(Short.MIN_VALUE.toDouble(), Short.MAX_VALUE.toDouble()).toInt().toShort()
+        }
     }
 
     private fun addTone(
