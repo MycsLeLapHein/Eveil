@@ -14,8 +14,18 @@ interface MathProblem {
   answer: number;
 }
 
-function generateMathProblem(difficulty: MissionDifficulty): MathProblem {
+type MathLevel = MissionDifficulty | 'expert';
+
+function generateMathProblem(difficulty: MathLevel): MathProblem {
   const rand = (min: number, max: number) => Math.floor(Math.random() * (max - min + 1)) + min;
+  if (difficulty === 'expert') {
+    // Harder than any morning mission: two-digit × two-digit, then a three-term correction
+    const a = rand(14, 39);
+    const b = rand(12, 19);
+    const c = rand(7, 13);
+    const d = rand(4, 9);
+    return { prompt: `${a} × ${b} − ${c} × ${d}`, answer: a * b - c * d };
+  }
   if (difficulty === 'easy') {
     const a = rand(6, 24);
     const b = rand(4, 19);
@@ -141,11 +151,17 @@ const ClassicHoldMission: React.FC<{ onComplete: () => void; practiceMode: boole
 };
 
 /* --- 1. Math Mission --- */
-const MathMission: React.FC<{ difficulty: MissionDifficulty; onComplete: () => void }> = ({
+/** Calcul mental exigé pour désactiver un réveil à l'avance (plus dur que tout défi du matin). */
+export const GuardMathChallenge: React.FC<{ onComplete: () => void }> = ({ onComplete }) => (
+  <MathMission difficulty="expert" onComplete={onComplete} />
+);
+
+const MathMission: React.FC<{ difficulty: MathLevel; onComplete: () => void }> = ({
   difficulty,
   onComplete,
 }) => {
-  const totalSteps = difficulty === 'easy' ? 2 : difficulty === 'medium' ? 3 : 4;
+  const totalSteps =
+    difficulty === 'easy' ? 2 : difficulty === 'medium' ? 3 : difficulty === 'hard' ? 4 : 5;
   const [step, setStep] = useState(1);
   const [problem, setProblem] = useState<MathProblem>(() => generateMathProblem(difficulty));
   const [input, setInput] = useState('');

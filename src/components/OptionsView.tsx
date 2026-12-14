@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { FREE_CHANGE_HOURS, LOCK_WINDOW_OPTIONS } from '../utils/alarmGuard';
 import {
   Check,
   Download,
@@ -44,6 +45,8 @@ interface OptionsViewProps {
   webRepo: string;
   onChangeWebAutoUpdate: (enabled: boolean, repo: string) => void;
   onNotify: (msg: string) => void;
+  lockWindowMin: number;
+  onChangeLockWindow: (minutes: number) => void;
 }
 
 interface SwitchControlProps {
@@ -80,6 +83,8 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   onChangeAccentPalette,
   antiCheat,
   onChangeAntiCheat,
+  lockWindowMin,
+  onChangeLockWindow,
   updateStatus,
   webAutoUpdate,
   webRepo,
@@ -451,6 +456,42 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
                   Sur APK Android
                 </span>
               )}
+            </div>
+          </div>
+        </section>
+
+        {/* SECTION 2b: Alarm deactivation protection */}
+        <section className="space-y-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
+            <Shield className="w-4 h-4" />
+            Protection contre la désactivation des réveils
+          </div>
+          <div className="border-y border-black/10 dark:border-white/10 py-5 space-y-4">
+            <ul className="text-xs text-[#66645E] dark:text-[#9C9A92] leading-relaxed space-y-1.5 list-disc pl-4">
+              <li>
+                Quand un réveil sonne, les réveils programmés dans les {lockWindowMin} minutes suivantes sont
+                verrouillés : ils ne s’arrêtent qu’avec leur propre défi, après avoir sonné.
+              </li>
+              <li>
+                Moins de {FREE_CHANGE_HOURS} h avant la sonnerie, désactiver, modifier l’heure ou supprimer un réveil
+                demande un calcul mental plus difficile que celui du matin.
+              </li>
+              <li>Plus de {FREE_CHANGE_HOURS} h avant, les réveils se modifient librement.</li>
+            </ul>
+            <div className="flex items-center justify-between gap-6">
+              <div className="text-base font-medium">Durée du verrou après une sonnerie</div>
+              <select
+                value={lockWindowMin}
+                onChange={(e) => onChangeLockWindow(Number(e.target.value))}
+                aria-label="Durée du verrou après une sonnerie"
+                className="min-h-[40px] px-3 rounded-md border border-black/12 dark:border-white/12 bg-transparent text-sm font-mono-tabular"
+              >
+                {LOCK_WINDOW_OPTIONS.map((m) => (
+                  <option key={m} value={m}>
+                    {m} min
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
         </section>
