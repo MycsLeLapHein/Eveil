@@ -152,10 +152,6 @@ const ClassicHoldMission: React.FC<{ onComplete: () => void; practiceMode: boole
 
 /* --- 1. Math Mission --- */
 /** Calcul mental exigé pour désactiver un réveil à l'avance (plus dur que tout défi du matin). */
-export const GuardMathChallenge: React.FC<{ onComplete: () => void }> = ({ onComplete }) => (
-  <MathMission difficulty="expert" onComplete={onComplete} />
-);
-
 const MathMission: React.FC<{ difficulty: MathLevel; onComplete: () => void }> = ({
   difficulty,
   onComplete,
