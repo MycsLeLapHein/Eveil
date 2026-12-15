@@ -7,8 +7,15 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.graphics.PixelFormat
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
+import android.provider.Settings
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import androidx.core.app.NotificationCompat
 
 class AlarmForegroundService : Service() {
@@ -82,9 +89,52 @@ class AlarmForegroundService : Service() {
         }
 
         // Bring UI above other apps & lock screen immediately
-        startActivity(fullScreenIntent)
+        launchRingingScreen(fullScreenIntent)
 
         return START_STICKY
+    }
+
+    /**
+     * Ouvre l'écran de sonnerie de l'app. Quand le téléphone est déjà allumé et déverrouillé,
+     * Android n'ouvre pas l'écran plein écran de la notification : il affiche seulement une
+     * bannière système. Et depuis Android 15, un service ne peut lancer une activité en arrière-plan
+     * que si l'app affiche une fenêtre de superposition visible. On pose donc une fenêtre
+     * quasi invisible de 1 px le temps de lancer l'activité (si la permission « afficher par-dessus »
+     * est accordée), puis on la retire.
+     */
+    private fun launchRingingScreen(intent: Intent) {
+        val overlay = showLaunchOverlay()
+        try {
+            startActivity(intent)
+        } catch (_: Exception) {
+        }
+        if (overlay != null) {
+            Handler(Looper.getMainLooper()).postDelayed({
+                try {
+                    (getSystemService(Context.WINDOW_SERVICE) as WindowManager).removeView(overlay)
+                } catch (_: Exception) {
+                }
+            }, 3000L)
+        }
+    }
+
+    private fun showLaunchOverlay(): View? {
+        if (!Settings.canDrawOverlays(this)) return null
+        return try {
+            val view = View(this).apply { alpha = 0.01f }
+            val params = WindowManager.LayoutParams(
+                1,
+                1,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.TOP or Gravity.START }
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).addView(view, params)
+            view
+        } catch (_: Exception) {
+            null
+        }
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {

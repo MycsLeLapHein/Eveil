@@ -23,7 +23,10 @@ import androidx.core.content.ContextCompat
  * wrist vibration until the wake-up mission is completed.
  */
 object WatchNotifier {
-    const val WATCH_CHANNEL_ID = "eveil_watch_alert_channel"
+    // v2 : importance DEFAULT, pour ne plus afficher de bannière par-dessus l'écran de sonnerie
+    // sur le téléphone (la notification reste relayée à la montre).
+    const val WATCH_CHANNEL_ID = "eveil_watch_alert_channel_v2"
+    private const val OLD_WATCH_CHANNEL_ID = "eveil_watch_alert_channel"
     private const val WATCH_NOTIFICATION_ID = 4202
     private const val PULSE_INTERVAL_MS = 12_000L
 
@@ -33,13 +36,17 @@ object WatchNotifier {
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
+        try {
+            manager.deleteNotificationChannel(OLD_WATCH_CHANNEL_ID)
+        } catch (_: Exception) {
+        }
         val existing = manager.getNotificationChannel(WATCH_CHANNEL_ID)
         if (existing != null) return
 
         val channel = NotificationChannel(
             WATCH_CHANNEL_ID,
             "Vibration montre connectée",
-            NotificationManager.IMPORTANCE_HIGH
+            NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Relais d’alarme vers montre connectée (Amazfit, Garmin, Samsung, Wear OS)"
             enableVibration(true)
@@ -120,7 +127,7 @@ object WatchNotifier {
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle(title)
             .setContentText(body)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setOngoing(false)
             .setLocalOnly(false)
