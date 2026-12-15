@@ -670,8 +670,8 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
-        fun syncScheduledAlarms(alarmsJson: String) {
-            AlarmScheduler.syncAll(this@MainActivity, alarmsJson)
+        fun syncScheduledAlarms(alarmsJson: String): Int {
+            return AlarmScheduler.syncAll(this@MainActivity, alarmsJson)
         }
 
         @JavascriptInterface

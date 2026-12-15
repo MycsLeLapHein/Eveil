@@ -86,6 +86,7 @@ const GUARD_PIN_KEY = 'eveil_guard_pin_v1';
 type GuardedAction =
   | { kind: 'disable'; alarmId: string }
   | { kind: 'delete'; alarmId: string }
+  | { kind: 'cancelSnooze'; alarmId: string }
   | { kind: 'save'; alarmId: string; saved: Alarm };
 
 function loadJson<T>(key: string, fallback: T): T {
@@ -107,6 +108,8 @@ export default function App() {
     loadJson<AccentPaletteId>(ACCENT_KEY, 'vermillon')
   );
   const [alarms, setAlarms] = useState<Alarm[]>(() => loadJson<Alarm[]>(ALARMS_KEY, DEFAULT_ALARMS));
+  const alarmsRef = useRef<Alarm[]>(alarms);
+  alarmsRef.current = alarms;
   const [sleepLogs, setSleepLogs] = useState<SleepLogEntry[]>(() => {
     const raw = loadJson<SleepLogEntry[]>(LOGS_KEY, DEFAULT_SLEEP_LOGS);
     const { kept } = partitionCurrentWeekLogs(raw);
@@ -150,6 +153,8 @@ export default function App() {
 
   // Snooze & Wake-Up Check state
   const [activeSnooze, setActiveSnooze] = useState<ActiveSnooze | null>(null);
+  const activeSnoozeRef = useRef<ActiveSnooze | null>(null);
+  activeSnoozeRef.current = activeSnooze;
   const [pendingCheck, setPendingCheck] = useState<PendingWakeUpCheck | null>(null);
   const [wakeCheckModal, setWakeCheckModal] = useState<{
     check: PendingWakeUpCheck;
@@ -286,13 +291,36 @@ export default function App() {
     syncAntiCheatWithAndroid(antiCheat);
   }, [antiCheat]);
 
-  // Sync alarms with native Android AlarmManager whenever alarms or snooze change
+  // Sync alarms with native Android AlarmManager whenever alarms or snooze change, and after
+  // each ring (the native side also re-arms recurring alarms on its own when they fire).
+  const syncFailureRef = useRef(0);
   useEffect(() => {
-    syncAlarmsWithAndroid(
+    const failed = syncAlarmsWithAndroid(
       alarms,
       activeSnooze ? { alarmId: activeSnooze.alarmId, resumeAt: activeSnooze.resumeAt } : null
     );
-  }, [alarms, activeSnooze]);
+    if (failed > 0 && failed !== syncFailureRef.current) {
+      showNotice(
+        `${failed} réveil${failed > 1 ? 's' : ''} n’${failed > 1 ? 'ont' : 'a'} pas pu être programmé${failed > 1 ? 's' : ''} : Android limite le nombre de réveils actifs (environ 500). Désactivez ou supprimez des réveils.`
+      );
+    }
+    syncFailureRef.current = failed;
+  }, [alarms, activeSnooze, ringingState]);
+
+  // Resync when the app comes back to the foreground (the next day may need to be scheduled)
+  useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      syncAlarmsWithAndroid(
+        alarmsRef.current,
+        activeSnoozeRef.current
+          ? { alarmId: activeSnoozeRef.current.alarmId, resumeAt: activeSnoozeRef.current.resumeAt }
+          : null
+      );
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, []);
 
   // Prompt missing Android overlay/exact-alarm permissions on first APK launch via Options tab
   useEffect(() => {
@@ -647,6 +675,7 @@ export default function App() {
     lastRingAt,
     ringing: ringingState !== null && !ringingState.isTest,
     lockWindowMin,
+    snooze: activeSnooze ? { alarmId: activeSnooze.alarmId, resumeAt: activeSnooze.resumeAt } : null,
   };
 
   /** Runs the action now, or asks for the PIN code (chain lock or less than 12 h before). */
@@ -664,6 +693,9 @@ export default function App() {
       setAlarms((prev) => prev.map((a) => (a.id === action.alarmId ? { ...a, enabled: false } : a)));
     } else if (action.kind === 'delete') {
       applyDeleteAlarm(action.alarmId);
+    } else if (action.kind === 'cancelSnooze') {
+      setActiveSnooze((curr) => (curr && curr.alarmId === action.alarmId ? null : curr));
+      showNotice('Rappel annulé.');
     } else {
       applySaveAlarm(action.saved);
     }
@@ -1083,6 +1115,12 @@ export default function App() {
                 nextAlarmInfo={nextAlarmInfo}
                 activeSnooze={activeSnooze}
                 onCancelSnooze={() => {
+                  if (!activeSnooze) return;
+                  const snoozed = alarms.find((a) => a.id === activeSnooze.alarmId);
+                  if (snoozed) {
+                    runGuarded(snoozed, { kind: 'cancelSnooze', alarmId: snoozed.id });
+                    return;
+                  }
                   setActiveSnooze(null);
                   showNotice('Rappel annulé.');
                 }}

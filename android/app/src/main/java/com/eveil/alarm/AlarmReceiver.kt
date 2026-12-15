@@ -34,5 +34,14 @@ class AlarmReceiver : BroadcastReceiver() {
             )
         }
         ContextCompat.startForegroundService(context, serviceIntent)
+        // Reprogramme tout de suite la prochaine occurrence d'un réveil récurrent, même si
+        // l'app web reste en arrière-plan et ne resynchronise pas.
+        try {
+            AlarmScheduler.onAlarmFired(
+                context,
+                intent.getStringExtra(AlarmForegroundService.EXTRA_ALARM_ID)
+            )
+        } catch (_: Exception) {
+        }
     }
 }

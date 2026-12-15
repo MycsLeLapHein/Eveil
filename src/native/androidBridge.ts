@@ -97,7 +97,8 @@ interface EveilAndroidNative {
   stopAlarmSound: () => void;
   playCheckChime: () => void;
   testWatchVibration?: () => void;
-  syncScheduledAlarms: (alarmsJson: string) => void;
+  /** Renvoie le nombre de réveils non programmés (anciennes versions : undefined). */
+  syncScheduledAlarms: (alarmsJson: string) => number | void;
   setSystemBarsTheme?: (isDark: boolean) => void;
   getSystemAccentHex?: (isDark: boolean) => string;
 }
@@ -247,22 +248,32 @@ export function purgeExpiredSleepClips(): number {
   }
 }
 
+/**
+ * Envoie les prochaines sonneries à AlarmManager. Renvoie le nombre de réveils qu'Android
+ * a refusé de programmer (limite d'environ 500 alarmes par app), 0 si tout va bien.
+ */
 export function syncAlarmsWithAndroid(
   alarms: Alarm[],
   snoozeOverride?: { alarmId: string; resumeAt: number } | null
-): void {
-  if (!isAndroidApk()) return;
+): number {
+  if (!isAndroidApk()) return 0;
   const now = new Date();
+  const isSnoozed = (a: Alarm) =>
+    !!snoozeOverride && snoozeOverride.alarmId === a.id && snoozeOverride.resumeAt > Date.now();
   const payload = alarms
-    .filter((a) => a.enabled)
+    // Un réveil unique déjà sonné est inactif, mais son rappel doit quand même sonner.
+    .filter((a) => a.enabled || isSnoozed(a))
     .map((a) => {
       const nextDate = getNextOccurrence(a, now);
       let triggerAtMs = nextDate ? nextDate.getTime() : 0;
-      if (snoozeOverride && snoozeOverride.alarmId === a.id && snoozeOverride.resumeAt > Date.now()) {
-        triggerAtMs = snoozeOverride.resumeAt;
+      if (isSnoozed(a)) {
+        triggerAtMs = snoozeOverride!.resumeAt;
       }
       return {
         id: a.id,
+        // Heure et jours : le natif reprogramme seul la prochaine occurrence après chaque sonnerie.
+        time: a.time,
+        days: a.enabled ? a.days : [],
         label: a.label,
         ringtone: a.ringtone,
         volume: a.volume,
@@ -274,9 +285,11 @@ export function syncAlarmsWithAndroid(
     .filter((item) => item.triggerAtMs > Date.now());
 
   try {
-    window.EveilAndroid!.syncScheduledAlarms(JSON.stringify(payload));
+    const failed = Number(window.EveilAndroid!.syncScheduledAlarms(JSON.stringify(payload)));
+    return Number.isFinite(failed) && failed > 0 ? failed : 0;
   } catch {
     // Ignore bridge serialization errors
+    return 0;
   }
 }
 
