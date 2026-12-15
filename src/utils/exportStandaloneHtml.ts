@@ -71,7 +71,7 @@ export function downloadStandaloneHtml(alarms: Alarm[], logs: SleepLogEntry[]): 
             <option value="math">Calcul mental</option>
             <option value="shake">Secousses / Clics</option>
             <option value="typing">Recopie lucide</option>
-            <option value="none">Classique</option>
+            <option value="none">Aucun (réveil simple)</option>
           </select>
           <select id="newRingtone">
             <option value="aube-carillon">Carillon d'aube</option>

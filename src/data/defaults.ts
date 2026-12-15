@@ -165,9 +165,9 @@ export const MISSION_LABELS: Record<
   { name: string; short: string; description: string }
 > = {
   none: {
-    name: 'Réveil classique',
-    short: 'Classique',
-    description: 'Arrêt direct par pression maintenue sans épreuve cognitive.',
+    name: 'Aucun',
+    short: 'Sans défi',
+    description: 'Réveil simple : un appui sur « Arrêter » suffit, sans calcul ni mini-jeu.',
   },
   math: {
     name: 'Calcul mental',

@@ -9,11 +9,14 @@ import {
   RINGTONES,
 } from '../data/defaults';
 import { soundEngine } from '../audio/soundEngine';
+import { buildQuickAddTimes, QUICK_ADD_INTERVALS, QUICK_ADD_MAX } from '../utils/quickAdd';
 
 interface AlarmEditorDrawerProps {
   alarm: Alarm | null;
   isNew: boolean;
   onSave: (alarm: Alarm) => void;
+  /** Ajout rapide : crée plusieurs réveils d'un coup (nouveau réveil uniquement). */
+  onSaveMany?: (alarms: Alarm[]) => void;
   onDelete?: (id: string) => void;
   onClose: () => void;
 }
@@ -22,11 +25,15 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
   alarm,
   isNew,
   onSave,
+  onSaveMany,
   onDelete,
   onClose,
 }) => {
   const [draft, setDraft] = useState<Alarm | null>(alarm);
   const [previewingId, setPreviewingId] = useState<RingtoneId | null>(null);
+  const [quickMode, setQuickMode] = useState(false);
+  const [endTime, setEndTime] = useState('08:00');
+  const [intervalMin, setIntervalMin] = useState(5);
 
   useEffect(() => {
     setDraft(alarm);
@@ -38,6 +45,15 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
   if (!draft) return null;
 
   const [hoursStr, minutesStr] = draft.time.split(':');
+  const [endHoursStr, endMinutesStr] = endTime.split(':');
+  const canQuickAdd = isNew && Boolean(onSaveMany);
+  const quick = quickMode && canQuickAdd ? buildQuickAddTimes(draft.time, endTime, intervalMin) : null;
+
+  const updateEndTime = (nextH: number, nextM: number) => {
+    const h = ((nextH % 24) + 24) % 24;
+    const m = ((nextM % 60) + 60) % 60;
+    setEndTime(`${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`);
+  };
 
   const updateTime = (nextH: number, nextM: number) => {
     const h = ((nextH % 24) + 24) % 24;
@@ -79,13 +95,25 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
     e.preventDefault();
     soundEngine.stopRingtone();
     setPreviewingId(null);
-    onSave({
-      ...draft,
-      label: draft.label.trim() || 'Réveil',
-    });
+    const label = draft.label.trim() || 'Réveil';
+    if (quick && onSaveMany) {
+      if (!quick.ok) return;
+      const stamp = Date.now();
+      onSaveMany(
+        quick.times.map((time, i) => ({
+          ...draft,
+          days: [...draft.days],
+          id: `alarm-${stamp}-${i}`,
+          time,
+          label,
+        }))
+      );
+      return;
+    }
+    onSave({ ...draft, label });
   };
 
-  const missions: MissionType[] = ['math', 'memory', 'shake', 'typing', 'photo', 'none'];
+  const missions: MissionType[] = ['none', 'math', 'memory', 'shake', 'typing', 'photo'];
   const difficulties: MissionDifficulty[] = ['easy', 'medium', 'hard'];
 
   return (
@@ -119,15 +147,41 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
         <form id="alarm-editor-form" onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-6 py-6 space-y-8">
           {/* Time Picker */}
           <section className="space-y-3">
+            {canQuickAdd && (
+              <div className="grid grid-cols-2 gap-1 p-1 rounded-md bg-[var(--bg-subtle)]">
+                {[
+                  { v: false, l: 'Un réveil' },
+                  { v: true, l: 'Ajout rapide (série)' },
+                ].map((o) => (
+                  <button
+                    key={o.l}
+                    type="button"
+                    onClick={() => setQuickMode(o.v)}
+                    aria-pressed={quickMode === o.v}
+                    className={`min-h-[40px] rounded text-sm font-medium transition-colors ${
+                      quickMode === o.v
+                        ? 'bg-[var(--accent)] text-[#FAF9F6]'
+                        : 'text-[#66645E] dark:text-[#9C9A92]'
+                    }`}
+                  >
+                    {o.l}
+                  </button>
+                ))}
+              </div>
+            )}
             <div className="flex items-center justify-between">
-              <label className="text-sm font-medium">Heure de déclenchement</label>
-              <button
-                type="button"
-                onClick={setInOneMinute}
-                className="text-xs font-medium text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
-              >
-                Régler dans +1 min
-              </button>
+              <label className="text-sm font-medium">
+                {quick ? 'De (premier réveil)' : 'Heure de déclenchement'}
+              </label>
+              {!quick && (
+                <button
+                  type="button"
+                  onClick={setInOneMinute}
+                  className="text-xs font-medium text-[var(--accent)] underline underline-offset-4 hover:opacity-80"
+                >
+                  Régler dans +1 min
+                </button>
+              )}
             </div>
             <div className="flex items-center gap-3">
               <input
@@ -150,6 +204,91 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                 className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[var(--bg-subtle)] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
               />
             </div>
+
+            {quick && (
+              <div className="space-y-4 pt-2">
+                <label className="block text-sm font-medium">À (dernier réveil)</label>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="number"
+                    min={0}
+                    max={23}
+                    value={endHoursStr}
+                    onChange={(e) => updateEndTime(Number(e.target.value || 0), Number(endMinutesStr))}
+                    aria-label="Heures de fin"
+                    className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[var(--bg-subtle)] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
+                  />
+                  <span className="font-mono-tabular text-4xl text-[var(--accent)]">:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={59}
+                    value={endMinutesStr}
+                    onChange={(e) => updateEndTime(Number(endHoursStr), Number(e.target.value || 0))}
+                    aria-label="Minutes de fin"
+                    className="w-28 text-center font-mono-tabular text-5xl font-semibold py-2 bg-[var(--bg-subtle)] rounded-lg border border-black/10 dark:border-white/10 focus:border-[var(--accent)] outline-none"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <span className="block text-sm font-medium">Toutes les</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {QUICK_ADD_INTERVALS.map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setIntervalMin(n)}
+                        className={`min-h-[40px] px-3 rounded-md text-xs font-medium transition-colors ${
+                          intervalMin === n
+                            ? 'bg-[var(--accent)] text-[#FAF9F6]'
+                            : 'border border-black/12 dark:border-white/12 text-[#66645E] dark:text-[#9C9A92]'
+                        }`}
+                      >
+                        {n} min
+                      </button>
+                    ))}
+                    <label className="flex items-center gap-1.5 text-xs text-[#66645E] dark:text-[#9C9A92]">
+                      <input
+                        type="number"
+                        min={1}
+                        max={180}
+                        value={intervalMin}
+                        onChange={(e) => setIntervalMin(Math.round(Number(e.target.value || 0)))}
+                        aria-label="Intervalle en minutes"
+                        className="w-16 min-h-[40px] text-center font-mono-tabular text-sm rounded-md bg-transparent border border-black/15 dark:border-white/15 focus:border-[var(--accent)] outline-none"
+                      />
+                      min
+                    </label>
+                  </div>
+                </div>
+
+                <div
+                  className={`rounded-md p-3 text-sm ${
+                    quick.ok ? 'bg-[var(--accent-soft)]' : 'border border-[var(--accent)] text-[var(--accent)]'
+                  }`}
+                  role="status"
+                >
+                  {quick.ok ? (
+                    <>
+                      <div className="font-medium">
+                        {quick.times.length} réveil{quick.times.length > 1 ? 's' : ''} seront créés
+                      </div>
+                      <div className="mt-1 text-xs font-mono-tabular text-[#66645E] dark:text-[#9C9A92] break-words">
+                        {quick.times.length <= 8
+                          ? quick.times.join(', ')
+                          : `${quick.times.slice(0, 4).join(', ')}, … , ${quick.times.slice(-2).join(', ')}`}
+                      </div>
+                      <div className="mt-1 text-xs text-[#66645E] dark:text-[#9C9A92]">
+                        Tous avec la même sonnerie, le même défi et les mêmes réglages ci-dessous.
+                      </div>
+                    </>
+                  ) : (
+                    quick.error
+                  )}
+                </div>
+                <p className="text-xs text-[#66645E] dark:text-[#9C9A92]">Maximum {QUICK_ADD_MAX} réveils par série.</p>
+              </div>
+            )}
           </section>
 
           {/* Label */}
@@ -482,9 +621,10 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
             <button
               type="submit"
               form="alarm-editor-form"
-              className="min-h-[44px] px-5 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium transition-opacity"
+              disabled={quick !== null && !quick.ok}
+              className="min-h-[44px] px-5 rounded-md bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] text-sm font-medium transition-opacity disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              Enregistrer
+              {quick && quick.ok ? `Créer ${quick.times.length} réveils` : 'Enregistrer'}
             </button>
           </div>
         </div>
