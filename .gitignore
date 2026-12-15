@@ -9,3 +9,8 @@ coverage/
 
 # Captures d'écran AI Studio (ne pas publier)
 public/assets/aistudio/
+
+# Clés de signature : ne jamais commiter
+*.jks
+*.keystore
+*.b64

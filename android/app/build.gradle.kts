@@ -1,5 +1,3 @@
-import java.util.Base64
-
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -9,13 +7,11 @@ val eveilVersionCode = (project.findProperty("eveilVersionCode") as String?)?.to
 val eveilVersionName = (project.findProperty("eveilVersionName") as String?)?.takeIf { it.isNotBlank() } ?: "1.0.0"
 val eveilGithubRepo = (project.findProperty("eveilGithubRepo") as String?)?.trim() ?: ""
 
-val decodedDebugKeystore = layout.buildDirectory.file("signing/eveil-debug.keystore").get().asFile
-val base64KeystoreFile = file("debug-keystore.b64")
-if (base64KeystoreFile.exists()) {
-    decodedDebugKeystore.parentFile.mkdirs()
-    val decodedBytes = Base64.getMimeDecoder().decode(base64KeystoreFile.readText())
-    decodedDebugKeystore.writeBytes(decodedBytes)
-}
+// Clé de signature : fournie uniquement par l'environnement (secrets GitHub en CI), jamais commitée.
+val eveilKeystorePath = System.getenv("EVEIL_KEYSTORE_FILE")?.trim().orEmpty()
+val eveilKeystorePassword = System.getenv("EVEIL_KEYSTORE_PASSWORD").orEmpty()
+val eveilKeystoreAlias = System.getenv("EVEIL_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "eveil"
+val hasEveilSigning = eveilKeystorePath.isNotEmpty() && eveilKeystorePassword.isNotEmpty() && file(eveilKeystorePath).exists()
 
 android {
     namespace = "com.eveil.alarm"
@@ -36,19 +32,20 @@ android {
     }
 
     signingConfigs {
-        getByName("debug") {
-            if (decodedDebugKeystore.exists()) {
-                storeFile = decodedDebugKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
+        if (hasEveilSigning) {
+            create("eveil") {
+                storeFile = file(eveilKeystorePath)
+                storePassword = eveilKeystorePassword
+                keyAlias = eveilKeystoreAlias
+                keyPassword = eveilKeystorePassword
             }
         }
     }
 
     buildTypes {
         debug {
-            signingConfig = signingConfigs.getByName("debug")
+            // Sans clé fournie (build local), Android utilise sa clé debug par défaut.
+            if (hasEveilSigning) signingConfig = signingConfigs.getByName("eveil")
         }
         release {
             isMinifyEnabled = false

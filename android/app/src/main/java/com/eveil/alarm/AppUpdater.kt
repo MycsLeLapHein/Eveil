@@ -12,6 +12,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -19,6 +20,7 @@ object AppUpdater {
     private const val PREFS_NAME = "eveil_updater_prefs"
     private const val KEY_AUTO_UPDATE = "auto_update_enabled"
     private const val KEY_REPO_OVERRIDE = "github_repo_override"
+    private val SHA256_REGEX = Regex("^[0-9a-f]{64}$")
     private val REPO_REGEX = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 
     private val executor = Executors.newSingleThreadExecutor()
@@ -49,7 +51,8 @@ object AppUpdater {
         val versionCode: Int,
         val versionName: String,
         val apkUrl: String,
-        val notes: String
+        val notes: String,
+        val sha256: String
     )
 
     fun isAutoUpdateEnabled(context: Context): Boolean {
@@ -57,23 +60,17 @@ object AppUpdater {
         return prefs.getBoolean(KEY_AUTO_UPDATE, true)
     }
 
-    fun getRepoOverride(context: Context): String {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        return prefs.getString(KEY_REPO_OVERRIDE, "")?.trim().orEmpty()
-    }
-
-    fun getEffectiveRepo(context: Context): String {
-        val override = getRepoOverride(context)
-        if (override.isNotBlank()) return override
+    // Le dépôt des mises à jour est fixé à la compilation : plus de remplacement possible depuis le JS.
+    fun getEffectiveRepo(@Suppress("UNUSED_PARAMETER") context: Context): String {
         return BuildConfig.GITHUB_REPO.trim()
     }
 
+    @Suppress("UNUSED_PARAMETER")
     fun saveConfig(context: Context, autoUpdateEnabled: Boolean, repoOverride: String) {
-        val cleaned = sanitizeRepo(repoOverride)
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_AUTO_UPDATE, autoUpdateEnabled)
-            .putString(KEY_REPO_OVERRIDE, cleaned)
+            .remove(KEY_REPO_OVERRIDE) // purge d'un ancien remplacement éventuel
             .apply()
     }
 
@@ -102,7 +99,7 @@ object AppUpdater {
             put("state", state)
             put("autoUpdateEnabled", isAutoUpdateEnabled(context))
             put("repo", getEffectiveRepo(context))
-            put("repoOverride", getRepoOverride(context))
+            put("repoOverride", "")
             put("defaultRepo", BuildConfig.GITHUB_REPO.trim())
             put("currentVersionName", BuildConfig.VERSION_NAME)
             put("currentVersionCode", BuildConfig.VERSION_CODE)
@@ -185,7 +182,14 @@ object AppUpdater {
                 message = "Téléchargement de la mise à jour v${remote.versionName}…"
                 onStatusChanged(getStateJson(appCtx))
 
-                val apkFile = downloadApk(appCtx, remote.apkUrl) { pct ->
+                if (!SHA256_REGEX.matches(remote.sha256)) {
+                    state = "error"
+                    message = "Mise à jour refusée : empreinte SHA-256 absente ou invalide dans version.json."
+                    onStatusChanged(getStateJson(appCtx))
+                    return@execute
+                }
+
+                val apkFile = downloadApk(appCtx, remote.apkUrl, remote.sha256) { pct ->
                     progress = pct
                     message = if (pct > 0) {
                         "Téléchargement de v${remote.versionName} ($pct %)…"
@@ -263,8 +267,9 @@ object AppUpdater {
                     "https://github.com/$repo/releases/download/latest/eveil-latest.apk"
                 ).trim()
                 val notesStr = obj.optString("notes", "").trim()
+                val sha = obj.optString("sha256", "").trim().lowercase()
                 if (apkUrl.isNotBlank() && isTrustedGithubUrl(apkUrl)) {
-                    return RemoteRelease(vCode, vName.ifBlank { "1.0.$vCode" }, apkUrl, notesStr)
+                    return RemoteRelease(vCode, vName.ifBlank { "1.0.$vCode" }, apkUrl, notesStr, sha)
                 }
             } catch (_: Exception) {
             }
@@ -291,7 +296,7 @@ object AppUpdater {
         val lastNum = cleanVersion.split(".").lastOrNull()?.toIntOrNull()
         val inferredCode = if (lastNum != null) 100 + lastNum else 0
         val bodyNotes = json.optString("body", "").trim()
-        return RemoteRelease(inferredCode, cleanVersion.ifBlank { "latest" }, apkUrl, bodyNotes)
+        return RemoteRelease(inferredCode, cleanVersion.ifBlank { "latest" }, apkUrl, bodyNotes, "")
     }
 
     private fun httpGetString(urlStr: String): String? {
@@ -310,6 +315,7 @@ object AppUpdater {
     private fun downloadApk(
         context: Context,
         apkUrl: String,
+        expectedSha256: String,
         onProgress: (Int) -> Unit
     ): File {
         require(isTrustedGithubUrl(apkUrl)) { "URL de mise à jour non autorisée" }
@@ -332,6 +338,8 @@ object AppUpdater {
             var lastReportedPct = -1
             var lastReportTime = 0L
 
+            val digest = MessageDigest.getInstance("SHA-256")
+
             BufferedInputStream(conn.inputStream).use { input ->
                 FileOutputStream(tempFile).use { output ->
                     val buffer = ByteArray(16 * 1024)
@@ -339,6 +347,7 @@ object AppUpdater {
                         val read = input.read(buffer)
                         if (read == -1) break
                         output.write(buffer, 0, read)
+                        digest.update(buffer, 0, read)
                         downloadedBytes += read
 
                         val now = System.currentTimeMillis()
@@ -361,6 +370,12 @@ object AppUpdater {
             if (tempFile.length() < 200_000L) {
                 tempFile.delete()
                 throw IllegalStateException("Fichier APK incomplet")
+            }
+
+            val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            if (actualSha256 != expectedSha256) {
+                tempFile.delete()
+                throw SecurityException("Empreinte SHA-256 incorrecte : APK refusé")
             }
 
             if (finalFile.exists()) finalFile.delete()

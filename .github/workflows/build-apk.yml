@@ -57,15 +57,26 @@ jobs:
           echo "code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
           echo "name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Verify consistent debug signing keystore
+      - name: Prepare signing key from GitHub secrets
+        id: keys
+        env:
+          KEYSTORE_B64: ${{ secrets.EVEIL_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.EVEIL_KEYSTORE_PASSWORD }}
         run: |
-          test -s android/app/debug-keystore.b64
-          mkdir -p android/app/build/signing
-          base64 -d android/app/debug-keystore.b64 > android/app/build/signing/eveil-debug.keystore
-          keytool -list -keystore android/app/build/signing/eveil-debug.keystore -storepass android -alias androiddebugkey
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ]; then
+            mkdir -p "$RUNNER_TEMP/signing"
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/signing/eveil.jks"
+            echo "EVEIL_KEYSTORE_FILE=$RUNNER_TEMP/signing/eveil.jks" >> "$GITHUB_ENV"
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secrets EVEIL_KEYSTORE_BASE64 / EVEIL_KEYSTORE_PASSWORD absents : l'APK est construit mais PAS publié (la release actuelle reste en place)."
+          fi
 
       - name: Build Debug APK
         working-directory: android
+        env:
+          EVEIL_KEYSTORE_PASSWORD: ${{ secrets.EVEIL_KEYSTORE_PASSWORD }}
         run: |
           gradle assembleDebug \
             -PeveilVersionCode=${{ steps.version.outputs.code }} \
@@ -81,6 +92,7 @@ jobs:
           retention-days: 30
 
       - name: Publish latest GitHub Release for in-app auto-update
+        if: steps.keys.outputs.present == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
@@ -90,6 +102,7 @@ jobs:
           mkdir -p release-assets
           cp android/app/build/outputs/apk/debug/app-debug.apk release-assets/eveil-latest.apk
 
+          export APK_SHA256=$(sha256sum release-assets/eveil-latest.apk | cut -d' ' -f1)
           COMMIT_MSG=$(git log -1 --pretty=%s)
           PUBLISHED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 
@@ -99,6 +112,7 @@ jobs:
               versionCode: Number(process.env.VERSION_CODE),
               versionName: process.env.VERSION_NAME,
               apkUrl: `https://github.com/${process.env.GITHUB_REPO}/releases/download/latest/eveil-latest.apk`,
+              sha256: process.env.APK_SHA256,
               publishedAt: process.argv[1],
               notes: process.argv[2]
             };

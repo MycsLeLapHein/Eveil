@@ -135,9 +135,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   const handleToggleAutoUpdate = () => {
     const next = !effectiveAutoUpdate;
     if (nativeMode) {
-      const overrideToSave =
-        repoInput.trim() === (updateStatus?.defaultRepo ?? '') ? '' : repoInput.trim();
-      setAndroidAutoUpdateConfig(next, overrideToSave);
+      setAndroidAutoUpdateConfig(next, '');
       onNotify(
         next
           ? 'Téléchargement automatique des mises à jour activé.'
@@ -156,9 +154,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
       .replace(/^\/+|\/+$/g, '');
     setRepoInput(cleaned);
     if (nativeMode) {
-      const overrideToSave = cleaned === (updateStatus?.defaultRepo ?? '') ? '' : cleaned;
-      setAndroidAutoUpdateConfig(effectiveAutoUpdate, overrideToSave);
-      onNotify('Dépôt GitHub enregistré.');
+      onNotify('Le dépôt des mises à jour est fixé dans l’application.');
     } else {
       onChangeWebAutoUpdate(effectiveAutoUpdate, cleaned);
       onNotify('Dépôt GitHub enregistré.');
@@ -170,13 +166,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
       onNotify('La vérification et le téléchargement automatique fonctionnent dans l’APK Android.');
       return;
     }
-    const cleaned = repoInput
-      .trim()
-      .replace(/^https?:\/\/github\.com\//i, '')
-      .replace(/\.git$/i, '')
-      .replace(/^\/+|\/+$/g, '');
-    const overrideToSave = cleaned === (updateStatus?.defaultRepo ?? '') ? '' : cleaned;
-    setAndroidAutoUpdateConfig(effectiveAutoUpdate, overrideToSave);
+    setAndroidAutoUpdateConfig(effectiveAutoUpdate, '');
     checkAndroidUpdates(true);
   };
 
@@ -579,13 +569,14 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               <div className="flex flex-col sm:flex-row sm:items-end gap-3">
                 <label className="flex-1 space-y-1.5">
                   <span className="block text-xs text-[#66645E] dark:text-[#9C9A92]">
-                    Dépôt GitHub source (pré-rempli automatiquement à la compilation)
+                    Dépôt GitHub source (fixé à la compilation)
                   </span>
                   <input
                     type="text"
                     value={repoInput}
                     onChange={(e) => setRepoInput(e.target.value)}
                     onBlur={handleSaveRepo}
+                    readOnly={nativeMode}
                     placeholder="utilisateur/depot"
                     className="w-full min-h-[42px] px-3 rounded-md bg-transparent border border-black/15 dark:border-white/15 text-sm font-mono-tabular focus:outline-none focus:border-[var(--accent)]"
                   />
