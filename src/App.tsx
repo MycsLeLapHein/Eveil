@@ -690,6 +690,16 @@ export default function App() {
     showNotice(`Alarme « ${saved.label} » enregistrée à ${saved.time}.`);
   };
 
+  /** Ajout rapide : une série de nouveaux réveils (aucun n'existe encore, pas de PIN requis). */
+  const handleSaveManyAlarms = (created: Alarm[]) => {
+    if (created.length === 0) return;
+    setAlarms((prev) => [...prev, ...created]);
+    setEditingAlarm(null);
+    showNotice(
+      `${created.length} réveils créés de ${created[0].time} à ${created[created.length - 1].time}.`
+    );
+  };
+
   const handleDeleteAlarm = (id: string) => {
     const existing = alarms.find((a) => a.id === id);
     if (existing) {
@@ -1423,6 +1433,7 @@ export default function App() {
           alarm={editingAlarm.alarm}
           isNew={editingAlarm.isNew}
           onSave={handleSaveAlarm}
+          onSaveMany={handleSaveManyAlarms}
           onDelete={handleDeleteAlarm}
           onClose={() => setEditingAlarm(null)}
         />

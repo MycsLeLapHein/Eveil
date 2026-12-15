@@ -102,8 +102,10 @@ export const RingingOverlay: React.FC<RingingOverlayProps> = ({
               {alarm.label || 'Réveil'}
             </h1>
             <p className="mt-2 text-sm text-[#66645E] dark:text-[#9C9A92]">
-              {MISSION_LABELS[alarm.mission].name}
-              {alarm.mission !== 'none' ? ` · ${DIFFICULTY_LABELS[alarm.difficulty]}` : ''} ·{' '}
+              {alarm.mission === 'none'
+                ? 'Sans défi'
+                : `${MISSION_LABELS[alarm.mission].name} · ${DIFFICULTY_LABELS[alarm.difficulty]}`}{' '}
+              ·{' '}
               {ringtoneName}
               {alarm.crescendo ? ' · Crescendo' : ''}
             </p>
@@ -122,7 +124,9 @@ export const RingingOverlay: React.FC<RingingOverlayProps> = ({
             </div>
           ) : (
             <p className="pt-4 border-t border-black/10 dark:border-white/10 text-xs text-[#66645E] dark:text-[#9C9A92]">
-              {alarm.snoozeMinutes === 0
+              {alarm.mission === 'none'
+                ? 'Appuyez sur « Arrêter le réveil » pour couper le son.'
+                : alarm.snoozeMinutes === 0
                 ? 'Le rappel est désactivé sur cette alarme. Terminez le défi pour couper le son.'
                 : 'Limite de rappels atteinte. Terminez le défi pour arrêter l’alarme.'}
             </p>

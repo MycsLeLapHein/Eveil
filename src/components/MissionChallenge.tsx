@@ -93,58 +93,22 @@ export const MissionChallenge: React.FC<MissionChallengeProps> = ({
   return <PhotoCheckpointMission difficulty={difficulty} onComplete={onComplete} />;
 };
 
-/* --- 0. Classic Hold-to-Dismiss --- */
+/* --- 0. Aucun défi : un simple appui arrête le réveil --- */
 const ClassicHoldMission: React.FC<{ onComplete: () => void; practiceMode: boolean }> = ({
   onComplete,
   practiceMode,
 }) => {
-  const [progress, setProgress] = useState(0);
-  const timerRef = useRef<number | null>(null);
-
-  const startHold = () => {
-    const started = Date.now();
-    const duration = 1200;
-    timerRef.current = window.setInterval(() => {
-      const pct = Math.min(100, ((Date.now() - started) / duration) * 100);
-      setProgress(pct);
-      if (pct >= 100) {
-        stopHold();
-        onComplete();
-      }
-    }, 24);
-  };
-
-  const stopHold = () => {
-    if (timerRef.current !== null) {
-      window.clearInterval(timerRef.current);
-      timerRef.current = null;
-    }
-    setProgress(0);
-  };
-
-  useEffect(() => () => stopHold(), []);
-
   return (
     <div className="space-y-5">
       <p className="text-sm text-[#66645E] dark:text-[#9C9A92]">
-        Maintenez le bouton enfoncé pendant une seconde pour arrêter la sonnerie.
+        Aucun défi sur ce réveil : un appui suffit pour l’arrêter.
       </p>
       <button
         type="button"
-        onMouseDown={startHold}
-        onMouseUp={stopHold}
-        onMouseLeave={stopHold}
-        onTouchStart={startHold}
-        onTouchEnd={stopHold}
-        className="relative w-full min-h-[56px] overflow-hidden rounded-lg bg-[var(--accent)] text-[#FAF9F6] font-medium text-base tracking-tight select-none transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        onClick={onComplete}
+        className="w-full min-h-[72px] rounded-lg bg-[var(--accent)] text-[#FAF9F6] font-medium text-lg tracking-tight select-none transition-transform active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
       >
-        <span
-          className="absolute inset-y-0 left-0 bg-black/25 transition-[width] duration-75"
-          style={{ width: `${progress}%` }}
-        />
-        <span className="relative z-10">
-          {practiceMode ? 'Maintenir pour tester l’arrêt' : 'Maintenir pour couper l’alarme'}
-        </span>
+        {practiceMode ? 'Tester l’arrêt' : 'Arrêter le réveil'}
       </button>
     </div>
   );
