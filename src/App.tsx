@@ -45,7 +45,6 @@ import { CircularClockDial } from './components/CircularClockDial';
 import { ACCENT_PALETTES, AccentPaletteId, resolvePaletteTone, ThemeMode } from './data/themes';
 import { downloadStandaloneHtml } from './utils/exportStandaloneHtml';
 import {
-  DEFAULT_LOCK_WINDOW_MIN,
   FREE_CHANGE_HOURS,
   getAlarmGuard,
   isWeakeningEdit,
@@ -79,8 +78,6 @@ const DEFAULT_RINGTONE_KEY = 'eveil_default_ringtone_v1';
 const ANTICHEAT_KEY = 'eveil_anticheat_v1';
 const WEB_UPDATE_KEY = 'eveil_web_update_cfg_v1';
 const ACTIVE_SLEEP_KEY = 'eveil_active_sleep_session_v1';
-const LAST_RING_KEY = 'eveil_last_ring_at_v1';
-const LOCK_WINDOW_KEY = 'eveil_lock_window_min_v1';
 
 type GuardedAction =
   | { kind: 'disable'; alarmId: string }
@@ -123,15 +120,8 @@ export default function App() {
 
   const [now, setNow] = useState<Date>(() => new Date());
 
-  // Alarm protection: last real ring (persisted, so the lock holds after the app is closed)
-  const [lastRingAt, setLastRingAt] = useState<number | null>(() =>
-    loadJson<number | null>(LAST_RING_KEY, null)
-  );
-  const [lockWindowMin, setLockWindowMin] = useState<number>(() =>
-    loadJson<number>(LOCK_WINDOW_KEY, DEFAULT_LOCK_WINDOW_MIN)
-  );
   const [guardPrompt, setGuardPrompt] = useState<
-    { mode: 'locked' | 'challenge'; action: GuardedAction; label: string } | null
+    { action: GuardedAction; label: string } | null
   >(null);
   const [editingAlarm, setEditingAlarm] = useState<{ alarm: Alarm; isNew: boolean } | null>(null);
 
@@ -245,15 +235,6 @@ export default function App() {
       // Ignore
     }
   }, [alarms]);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(LAST_RING_KEY, JSON.stringify(lastRingAt));
-      localStorage.setItem(LOCK_WINDOW_KEY, JSON.stringify(lockWindowMin));
-    } catch {
-      // Ignore
-    }
-  }, [lastRingAt, lockWindowMin]);
 
   useEffect(() => {
     try {
@@ -460,7 +441,6 @@ export default function App() {
           prev.map((a) => (a.id === target.id ? { ...a, enabled: false } : a))
         );
       }
-      setLastRingAt(Date.now());
       setRingingState({ alarm: target, snoozeCount: 0, isTest: false });
       setRingMuted(false);
     };
@@ -487,7 +467,6 @@ export default function App() {
       label: alarm.label,
       isActiveAlarm: true,
     });
-    if (!isTest) setLastRingAt(Date.now());
     setRingingState({ alarm, snoozeCount, isTest });
   };
 
@@ -636,21 +615,16 @@ export default function App() {
     if (ringingState) setGuardPrompt(null);
   }, [ringingState]);
 
-  const guardContext = {
-    now,
-    lastRingAt,
-    ringing: ringingState !== null && !ringingState.isTest,
-    lockWindowMin,
-  };
+  const guardContext = { now };
 
-  /** Runs the action now, or asks for the expert calculation, or refuses (chain lock). */
+  /** Runs the action now, or asks for the expert calculation. */
   const runGuarded = (alarm: Alarm, action: GuardedAction) => {
-    const { level } = getAlarmGuard(alarm, { ...guardContext, now: new Date() });
+    const { level } = getAlarmGuard(alarm, { now: new Date() });
     if (level === 'free') {
       applyGuardedAction(action);
       return;
     }
-    setGuardPrompt({ mode: level, action, label: `${alarm.time} · ${alarm.label}` });
+    setGuardPrompt({ action, label: `${alarm.time} · ${alarm.label}` });
   };
 
   const applyGuardedAction = (action: GuardedAction) => {
@@ -1212,7 +1186,7 @@ export default function App() {
                                 <span aria-hidden="true">·</span>
                                 <span className="inline-flex items-center gap-1 font-medium text-[var(--accent)]">
                                   <Lock className="w-3 h-3" />
-                                  {guardLevel === 'locked' ? 'Verrouillé' : 'Calcul requis'}
+                                  Calcul requis
                                 </span>
                               </>
                             )}
@@ -1355,20 +1329,6 @@ export default function App() {
             webRepo={webUpdateCfg.repo}
             onChangeWebAutoUpdate={(enabled, repo) => setWebUpdateCfg({ enabled, repo })}
             onNotify={showNotice}
-            lockWindowMin={lockWindowMin}
-            onChangeLockWindow={(minutes) => {
-              if (
-                minutes < lockWindowMin &&
-                alarms.some((a) => getAlarmGuard(a, guardContext).level !== 'free')
-              ) {
-                showNotice(
-                  `Impossible de raccourcir le verrou quand un réveil sonne dans moins de ${FREE_CHANGE_HOURS} h.`
-                );
-                return;
-              }
-              setLockWindowMin(minutes);
-              showNotice(`Verrou après sonnerie réglé sur ${minutes} min.`);
-            }}
           />
         )}
       </main>
@@ -1430,23 +1390,6 @@ export default function App() {
               <Lock className="w-4 h-4" />
               {guardPrompt.label}
             </div>
-            {guardPrompt.mode === 'locked' ? (
-              <>
-                <h2 className="font-display text-2xl font-semibold text-balance">Réveil verrouillé</h2>
-                <p className="text-sm text-[#66645E] dark:text-[#9C9A92]">
-                  Un réveil vient de sonner. Ce réveil est programmé dans les {lockWindowMin} minutes qui
-                  suivent : il ne peut pas être désactivé, modifié ni supprimé. Il s’arrêtera seulement avec
-                  son propre défi, après avoir sonné.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setGuardPrompt(null)}
-                  className="w-full min-h-[48px] rounded-lg bg-[var(--accent)] hover:opacity-90 text-[#FAF9F6] font-medium text-sm transition-opacity"
-                >
-                  Compris
-                </button>
-              </>
-            ) : (
               <>
                 <h2 className="font-display text-2xl font-semibold text-balance">
                   Calcul obligatoire
@@ -1470,7 +1413,6 @@ export default function App() {
                   Annuler, je garde mon réveil
                 </button>
               </>
-            )}
           </div>
         </div>
       )}
