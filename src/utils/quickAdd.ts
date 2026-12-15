@@ -4,7 +4,12 @@ export const QUICK_ADD_MAX = 100;
 export const QUICK_ADD_INTERVALS = [1, 2, 3, 5, 10, 15];
 
 export type QuickAddResult =
-  | { ok: true; times: string[] }
+  | {
+      ok: true;
+      times: string[];
+      /** true pour les heures après minuit : elles sonnent le lendemain des jours choisis. */
+      nextDay: boolean[];
+    }
   | { ok: false; error: string; count?: number };
 
 const toMinutes = (hhmm: string): number => {
@@ -40,6 +45,16 @@ export function buildQuickAddTimes(start: string, end: string, intervalMin: numb
     };
   }
   const times: string[] = [];
-  for (let t = from; t <= to; t += intervalMin) times.push(toHhmm(t));
-  return { ok: true, times };
+  const nextDay: boolean[] = [];
+  for (let t = from; t <= to; t += intervalMin) {
+    times.push(toHhmm(t));
+    nextDay.push(t >= 1440);
+  }
+  return { ok: true, times, nextDay };
+}
+
+/** Jours d'un réveil de la série : décalés d'un jour s'il tombe après minuit (lundi → mardi). */
+export function shiftDaysAfterMidnight<T extends number>(days: T[], nextDay: boolean): T[] {
+  if (!nextDay) return [...days];
+  return days.map((d) => ((d + 1) % 7) as T);
 }

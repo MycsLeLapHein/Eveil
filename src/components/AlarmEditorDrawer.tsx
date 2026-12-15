@@ -9,7 +9,12 @@ import {
   RINGTONES,
 } from '../data/defaults';
 import { soundEngine } from '../audio/soundEngine';
-import { buildQuickAddTimes, QUICK_ADD_INTERVALS, QUICK_ADD_MAX } from '../utils/quickAdd';
+import {
+  buildQuickAddTimes,
+  QUICK_ADD_INTERVALS,
+  QUICK_ADD_MAX,
+  shiftDaysAfterMidnight,
+} from '../utils/quickAdd';
 
 interface AlarmEditorDrawerProps {
   alarm: Alarm | null;
@@ -102,7 +107,7 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
       onSaveMany(
         quick.times.map((time, i) => ({
           ...draft,
-          days: [...draft.days],
+          days: shiftDaysAfterMidnight(draft.days, quick.nextDay[i]),
           id: `alarm-${stamp}-${i}`,
           time,
           label,
@@ -281,6 +286,11 @@ export const AlarmEditorDrawer: React.FC<AlarmEditorDrawerProps> = ({
                       <div className="mt-1 text-xs text-[#66645E] dark:text-[#9C9A92]">
                         Tous avec la même sonnerie, le même défi et les mêmes réglages ci-dessous.
                       </div>
+                      {draft.days.length > 0 && quick.nextDay.some(Boolean) && (
+                        <div className="mt-1 text-xs text-[#66645E] dark:text-[#9C9A92]">
+                          Ceux après minuit sonnent le lendemain des jours choisis.
+                        </div>
+                      )}
                     </>
                   ) : (
                     quick.error
