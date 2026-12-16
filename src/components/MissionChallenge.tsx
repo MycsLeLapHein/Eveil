@@ -27,12 +27,17 @@ function generateMathProblem(difficulty: MathLevel): MathProblem {
     return { prompt: `${a} × ${b} − ${c} × ${d}`, answer: a * b - c * d };
   }
   if (difficulty === 'easy') {
-    const a = rand(6, 24);
-    const b = rand(4, 19);
-    const add = Math.random() > 0.35;
-    return add
-      ? { prompt: `${a} + ${b}`, answer: a + b }
-      : { prompt: `${Math.max(a, b)} − ${Math.min(a, b)}`, answer: Math.abs(a - b) };
+    const add = Math.random() < 0.5;
+    if (add) {
+      // Dizaine (10 à 18) + unité (1 à 9), sans jamais dépasser 20
+      const a = rand(10, 18);
+      const b = rand(1, Math.min(9, 20 - a));
+      return { prompt: `${a} + ${b}`, answer: a + b };
+    }
+    // Dizaine (10 à 20) − unité (1 à 9), toujours positif et <= 20
+    const a = rand(10, 20);
+    const b = rand(1, 9);
+    return { prompt: `${a} − ${b}`, answer: a - b };
   }
   if (difficulty === 'medium') {
     const a = rand(4, 14);
