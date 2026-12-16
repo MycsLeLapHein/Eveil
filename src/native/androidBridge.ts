@@ -70,6 +70,7 @@ interface EveilAndroidNative {
   installDownloadedUpdate?: () => void;
   requestInstallPackagesPermission?: () => void;
   setAntiCheatConfig?: (preventVolumeDown: boolean, preventAppExit: boolean) => void;
+  setRandomRingtoneExclusions?: (excludedCsv: string) => void;
   requestDeviceAdmin?: () => void;
   removeDeviceAdmin?: () => void;
   requestOverlayPermission: () => void;
@@ -151,6 +152,10 @@ export function requestInstallPackagesPermission(): void {
 
 export function syncAntiCheatWithAndroid(config: AntiCheatConfig): void {
   window.EveilAndroid?.setAntiCheatConfig?.(config.preventVolumeDown, config.preventAppExit);
+}
+
+export function syncRandomExclusionsWithAndroid(excluded: readonly string[]): void {
+  window.EveilAndroid?.setRandomRingtoneExclusions?.(excluded.join(','));
 }
 
 export function requestAndroidDeviceAdmin(): void {

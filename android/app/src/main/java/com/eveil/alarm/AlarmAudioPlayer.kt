@@ -44,8 +44,20 @@ object AlarmAudioPlayer {
     )
 
     /** "aleatoire" is resolved when the alarm actually starts ringing, never when it is saved. */
-    fun resolveRingtoneId(ringtoneId: String): String =
-        if (ringtoneId == RANDOM_RINGTONE_ID) CONCRETE_RINGTONE_IDS.random() else ringtoneId
+    fun resolveRingtoneId(context: Context, ringtoneId: String): String {
+        if (ringtoneId != RANDOM_RINGTONE_ID) return ringtoneId
+        val excluded = context.applicationContext
+            .getSharedPreferences("eveil_random_prefs", Context.MODE_PRIVATE)
+            .getString("excluded", "").orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+        val pool = CONCRETE_RINGTONE_IDS.filter { it !in excluded }
+        return (if (pool.isEmpty()) CONCRETE_RINGTONE_IDS else pool).random()
+    }
+
+    fun saveRandomExclusions(context: Context, csv: String) {
+        context.applicationContext
+            .getSharedPreferences("eveil_random_prefs", Context.MODE_PRIVATE)
+            .edit().putString("excluded", csv).apply()
+    }
 
     private val sessionCounter = AtomicInteger(0)
     private val lock = Any()
@@ -74,7 +86,7 @@ object AlarmAudioPlayer {
 
         val appCtx = context.applicationContext
         val sampleRate = 44100
-        val cyclePcm = generateCyclePcm(resolveRingtoneId(ringtoneId), sampleRate)
+        val cyclePcm = generateCyclePcm(resolveRingtoneId(appCtx, ringtoneId), sampleRate)
         val clampedTarget = volume.coerceIn(0.2f, 1.0f)
 
         val attributes = AudioAttributes.Builder()

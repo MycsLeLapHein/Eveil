@@ -1,21 +1,35 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Play, Square } from 'lucide-react';
+import { Check, ChevronDown, Play, Square } from 'lucide-react';
 import { AmbientSoundId, RingtoneId } from '../types/alarm';
 import { AMBIENT_SOUNDS, RINGTONES } from '../data/defaults';
-import { soundEngine } from '../audio/soundEngine';
+import { soundEngine, CONCRETE_RINGTONE_IDS } from '../audio/soundEngine';
 
 interface SoundCatalogViewProps {
+  randomExcluded: string[];
+  onSetRandomExcluded: (ids: string[]) => void;
   defaultRingtone: RingtoneId;
   onSetDefaultRingtone: (id: RingtoneId) => void;
 }
 
 export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
+  randomExcluded,
+  onSetRandomExcluded,
   defaultRingtone,
   onSetDefaultRingtone,
 }) => {
   const [playingRingtone, setPlayingRingtone] = useState<RingtoneId | null>(null);
   const [playingAmbient, setPlayingAmbient] = useState<AmbientSoundId | null>(null);
   const [volume, setVolume] = useState(0.75);
+  const [poolOpen, setPoolOpen] = useState(false);
+  const includedCount = CONCRETE_RINGTONE_IDS.length - randomExcluded.length;
+
+  const toggleInPool = (id: string) => {
+    if (randomExcluded.includes(id)) {
+      onSetRandomExcluded(randomExcluded.filter((x) => x !== id));
+    } else if (includedCount > 1) {
+      onSetRandomExcluded([...randomExcluded, id]);
+    }
+  };
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -170,8 +184,8 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
               const isPlaying = playingRingtone === r.id;
               const isDefault = defaultRingtone === r.id;
               return (
+                <React.Fragment key={r.id}>
                 <div
-                  key={r.id}
                   className={`py-4 flex flex-wrap sm:flex-nowrap items-center justify-between gap-4 transition-colors ${
                     isPlaying ? 'bg-[var(--accent-soft)] -mx-3 px-3 rounded-lg' : ''
                   }`}
@@ -210,6 +224,75 @@ export const SoundCatalogView: React.FC<SoundCatalogViewProps> = ({
                     {isDefault ? 'Par défaut' : 'Choisir par défaut'}
                   </button>
                 </div>
+                {r.id === 'aleatoire' && (
+                  <div className="py-3">
+                    <button
+                      type="button"
+                      onClick={() => setPoolOpen((o) => !o)}
+                      aria-expanded={poolOpen}
+                      className="min-h-[44px] w-full flex items-center justify-between gap-3 px-3.5 rounded-md border border-black/12 dark:border-white/12 text-sm font-medium"
+                    >
+                      <span>
+                        Sonneries du tirage : {includedCount} sur {CONCRETE_RINGTONE_IDS.length}
+                      </span>
+                      <ChevronDown
+                        className={`w-4 h-4 transition-transform ${poolOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                    {poolOpen && (
+                      <div className="mt-2 space-y-1">
+                        <div className="flex gap-2 pb-1">
+                          <button
+                            type="button"
+                            onClick={() => onSetRandomExcluded([])}
+                            className="min-h-[40px] px-3 rounded-md text-xs border border-black/12 dark:border-white/12"
+                          >
+                            Tout cocher
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onSetRandomExcluded(
+                                RINGTONES.filter(
+                                  (x) => x.id !== 'aleatoire' && x.intensity === 'Forte'
+                                ).map((x) => x.id)
+                              )
+                            }
+                            className="min-h-[40px] px-3 rounded-md text-xs border border-black/12 dark:border-white/12"
+                          >
+                            Exclure les sons forts
+                          </button>
+                        </div>
+                        {RINGTONES.filter((x) => x.id !== 'aleatoire').map((x) => {
+                          const checked = !randomExcluded.includes(x.id);
+                          const isLast = checked && includedCount <= 1;
+                          return (
+                            <label
+                              key={x.id}
+                              className="min-h-[44px] flex items-center gap-3 px-1 text-sm cursor-pointer"
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                disabled={isLast}
+                                onChange={() => toggleInPool(x.id)}
+                                className="w-5 h-5 accent-[var(--accent)]"
+                              />
+                              <span className="flex-1">{x.name}</span>
+                              <span className="text-xs text-[#66645E] dark:text-[#9C9A92]">
+                                {x.intensity}
+                              </span>
+                            </label>
+                          );
+                        })}
+                        <p className="text-xs text-[#66645E] dark:text-[#9C9A92] pt-1">
+                          Au moins une sonnerie doit rester cochée.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+                </React.Fragment>
               );
             })}
           </div>

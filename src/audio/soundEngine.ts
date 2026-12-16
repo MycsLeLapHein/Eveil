@@ -25,8 +25,17 @@ export const CONCRETE_RINGTONE_IDS: ConcreteRingtoneId[] = [
   'laser-arcade',
 ];
 
+let randomExcluded: ReadonlySet<string> = new Set();
+
+/** Sonneries exclues du tirage 'aleatoire' (au moins une reste toujours dans le tirage). */
+export function setRandomExclusions(excluded: readonly string[]): void {
+  randomExcluded = new Set(excluded);
+}
+
 export function pickRandomRingtone(): ConcreteRingtoneId {
-  return CONCRETE_RINGTONE_IDS[Math.floor(Math.random() * CONCRETE_RINGTONE_IDS.length)];
+  const pool = CONCRETE_RINGTONE_IDS.filter((id) => !randomExcluded.has(id));
+  const list = pool.length > 0 ? pool : CONCRETE_RINGTONE_IDS;
+  return list[Math.floor(Math.random() * list.length)];
 }
 
 class SoundEngine {

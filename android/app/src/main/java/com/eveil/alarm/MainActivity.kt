@@ -523,6 +523,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun setRandomRingtoneExclusions(excludedCsv: String) {
+            AlarmAudioPlayer.saveRandomExclusions(this@MainActivity, excludedCsv)
+        }
+
+        @JavascriptInterface
         fun setAntiCheatConfig(preventVolumeDown: Boolean, preventAppExit: Boolean) {
             AntiCheatPrefs.save(this@MainActivity, preventVolumeDown, preventAppExit)
         }
