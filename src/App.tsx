@@ -34,7 +34,7 @@ import {
   MISSION_LABELS,
   RINGTONES,
 } from './data/defaults';
-import { soundEngine } from './audio/soundEngine';
+import { soundEngine, setRandomExclusions, CONCRETE_RINGTONE_IDS } from './audio/soundEngine';
 import { AlarmEditorDrawer } from './components/AlarmEditorDrawer';
 import { RingingOverlay } from './components/RingingOverlay';
 import { SleepTrackerView } from './components/SleepTrackerView';
@@ -68,6 +68,7 @@ import {
   syncAlarmsWithAndroid,
   syncAndroidSystemBars,
   syncAntiCheatWithAndroid,
+  syncRandomExclusionsWithAndroid,
 } from './native/androidBridge';
 import { getMondayWeekKey, partitionCurrentWeekLogs } from './utils/weekRetention';
 
@@ -77,6 +78,7 @@ const THEME_KEY = 'eveil_theme_mode_v2';
 const ACCENT_KEY = 'eveil_accent_palette_v1';
 const DEFAULT_RINGTONE_KEY = 'eveil_default_ringtone_v1';
 const ANTICHEAT_KEY = 'eveil_anticheat_v1';
+const RANDOM_EXCLUDED_KEY = 'eveil_random_excluded_v1';
 const WEB_UPDATE_KEY = 'eveil_web_update_cfg_v1';
 const ACTIVE_SLEEP_KEY = 'eveil_active_sleep_session_v1';
 const LAST_RING_KEY = 'eveil_last_ring_at_v1';
@@ -118,6 +120,14 @@ export default function App() {
   const [defaultRingtone, setDefaultRingtone] = useState<RingtoneId>(() =>
     loadJson<RingtoneId>(DEFAULT_RINGTONE_KEY, 'aube-carillon')
   );
+  const [randomExcluded, setRandomExcluded] = useState<string[]>(() => {
+    const saved = loadJson<unknown>(RANDOM_EXCLUDED_KEY, []);
+    const list = Array.isArray(saved)
+      ? saved.filter((id): id is string => CONCRETE_RINGTONE_IDS.some((c) => c === id))
+      : [];
+    // Au moins une sonnerie doit rester dans le tirage.
+    return list.length >= CONCRETE_RINGTONE_IDS.length ? [] : list;
+  });
   const [antiCheat, setAntiCheat] = useState<AntiCheatConfig>(() =>
     loadJson<AntiCheatConfig>(ANTICHEAT_KEY, {
       preventVolumeDown: true,
@@ -281,6 +291,16 @@ export default function App() {
       // Ignore
     }
   }, [defaultRingtone]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(RANDOM_EXCLUDED_KEY, JSON.stringify(randomExcluded));
+    } catch {
+      // Ignore
+    }
+    setRandomExclusions(randomExcluded);
+    syncRandomExclusionsWithAndroid(randomExcluded);
+  }, [randomExcluded]);
 
   useEffect(() => {
     try {
@@ -1376,6 +1396,8 @@ export default function App() {
 
         {activeTab === 'sounds' && (
           <SoundCatalogView
+            randomExcluded={randomExcluded}
+            onSetRandomExcluded={setRandomExcluded}
             defaultRingtone={defaultRingtone}
             onSetDefaultRingtone={(id) => {
               setDefaultRingtone(id);
