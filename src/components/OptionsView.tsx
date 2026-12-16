@@ -25,6 +25,7 @@ import {
   requestAndroidDeviceAdmin,
   requestBatteryExemption,
   requestExactAlarmPermission,
+  requestFullScreenIntentPermission,
   requestInstallPackagesPermission,
   requestMicrophonePermission,
   requestNotificationPermission,
@@ -197,11 +198,19 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
     },
     {
       key: 'notifications',
-      title: 'Notifications plein écran & montre',
+      title: 'Notifications & montre connectée',
       detail:
         'POST_NOTIFICATIONS · Maintient le service d’alarme prioritaire et les vibrations montre.',
       granted: perms?.notifications ?? false,
       action: requestNotificationPermission,
+    },
+    {
+      key: 'fullScreenIntent',
+      title: 'Alarmes en plein écran (écran verrouillé)',
+      detail:
+        'USE_FULL_SCREEN_INTENT · Affiche directement l’écran de réveil par-dessus l’écran verrouillé (Android 14+).',
+      granted: perms?.fullScreenIntent ?? true,
+      action: requestFullScreenIntentPermission,
     },
     {
       key: 'microphone',

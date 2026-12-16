@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.KeyguardManager
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
@@ -31,6 +32,7 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.webkit.WebViewAssetLoader
@@ -41,10 +43,14 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private var pendingAlarmIdToTrigger: String? = null
+    private var pendingWakeCheckAlarmId: String? = null
     private var pendingTabToOpen: String? = null
     private var pendingWebPermissionRequest: PermissionRequest? = null
     private var webReady = false
     private var startupUpdateChecked = false
+    private var isActivityInForeground = false
+    @Volatile
+    private var currentActiveAlarmId: String = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private var bounceBackRunnable: Runnable? = null
 
@@ -171,18 +177,26 @@ class MainActivity : AppCompatActivity() {
         return super.dispatchKeyEvent(event)
     }
 
+    override fun onPause() {
+        isActivityInForeground = false
+        super.onPause()
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        isActivityInForeground = false
         scheduleReturnToForegroundIfRinging()
     }
 
     override fun onStop() {
         super.onStop()
+        isActivityInForeground = false
         scheduleReturnToForegroundIfRinging()
     }
 
     override fun onResume() {
         super.onResume()
+        isActivityInForeground = true
         cancelBounceBack()
         if (webReady) {
             webView.evaluateJavascript(
@@ -276,20 +290,50 @@ class MainActivity : AppCompatActivity() {
         if (!Settings.canDrawOverlays(this)) return
 
         cancelBounceBack()
-        val runnable = Runnable {
-            if (!AntiCheatPrefs.isAlarmRinging || !AntiCheatPrefs.preventAppExit(this)) return@Runnable
-            val bringBack = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            try {
-                startActivity(bringBack)
-            } catch (_: Exception) {
+        val runnable = object : Runnable {
+            override fun run() {
+                if (isActivityInForeground ||
+                    !AntiCheatPrefs.isAlarmRinging ||
+                    !AntiCheatPrefs.preventAppExit(this@MainActivity)
+                ) {
+                    bounceBackRunnable = null
+                    return
+                }
+                val bringBack = createOpenAppIntent(
+                    context = this@MainActivity,
+                    alarmId = currentActiveAlarmId.ifBlank { null }
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                }
+                // Utilise la fenêtre overlay 1 px pour fonctionner aussi sur Android 15+
+                AlarmForegroundService.launchActivityWithOverlay(this@MainActivity, bringBack)
+                // Réessaie régulièrement tant que l'utilisateur reste hors de l'app pendant la sonnerie
+                mainHandler.postDelayed(this, 900L)
             }
         }
         bounceBackRunnable = runnable
         mainHandler.postDelayed(runnable, 350L)
+    }
+
+    private fun openActivitySafely(intent: Intent, fallbackToAppDetails: Boolean = true) {
+        runOnUiThread {
+            try {
+                startActivity(intent)
+            } catch (_: Exception) {
+                if (fallbackToAppDetails) {
+                    try {
+                        val details = Intent(
+                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:$packageName")
+                        ).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(details)
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -301,9 +345,15 @@ class MainActivity : AppCompatActivity() {
     private fun handleIncomingIntent(intent: Intent?) {
         val alarmId = intent?.getStringExtra(AlarmForegroundService.EXTRA_ALARM_ID)
         if (!alarmId.isNullOrEmpty()) {
+            currentActiveAlarmId = alarmId
             AntiCheatPrefs.isAlarmRinging = true
             window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             pendingAlarmIdToTrigger = alarmId
+        }
+        val wakeCheckId = intent?.getStringExtra(EXTRA_WAKE_CHECK_ALARM_ID)
+        if (!wakeCheckId.isNullOrEmpty()) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            pendingWakeCheckAlarmId = wakeCheckId
         }
         val targetTab = intent?.getStringExtra(EXTRA_OPEN_TAB)
         if (!targetTab.isNullOrEmpty()) {
@@ -322,6 +372,18 @@ class MainActivity : AppCompatActivity() {
                 if (!::webView.isInitialized) return@runOnUiThread
                 webView.evaluateJavascript(
                     "window.__eveilNativeOpenTab && window.__eveilNativeOpenTab($escapedTab);",
+                    null
+                )
+            }
+        }
+        val wakeCheckId = pendingWakeCheckAlarmId
+        if (wakeCheckId != null) {
+            pendingWakeCheckAlarmId = null
+            val escapedWake = JSONObject.quote(wakeCheckId)
+            runOnUiThread {
+                if (!::webView.isInitialized) return@runOnUiThread
+                webView.evaluateJavascript(
+                    "window.__eveilNativeTriggerWakeCheck && window.__eveilNativeTriggerWakeCheck($escapedWake);",
                     null
                 )
             }
@@ -382,9 +444,18 @@ class MainActivity : AppCompatActivity() {
             } else true
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
             val ignoringBattery = pm.isIgnoringBatteryOptimizations(packageName)
+            val notifEnabled = NotificationManagerCompat.from(this@MainActivity).areNotificationsEnabled()
             val notifications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                hasPermission(Manifest.permission.POST_NOTIFICATIONS)
-            } else true
+                hasPermission(Manifest.permission.POST_NOTIFICATIONS) && notifEnabled
+            } else {
+                notifEnabled
+            }
+            val fullScreenIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                nm.canUseFullScreenIntent()
+            } else {
+                true
+            }
             val microphone = hasPermission(Manifest.permission.RECORD_AUDIO)
             val camera = hasPermission(Manifest.permission.CAMERA)
             val alarmVol = AlarmAudioPlayer.getAlarmVolumePercent(this@MainActivity)
@@ -394,6 +465,7 @@ class MainActivity : AppCompatActivity() {
                 put("exactAlarm", canExact)
                 put("battery", ignoringBattery)
                 put("notifications", notifications)
+                put("fullScreenIntent", fullScreenIntent)
                 put("microphone", microphone)
                 put("camera", camera)
                 put("deviceAdmin", isDeviceAdminEnabled())
@@ -541,7 +613,7 @@ class MainActivity : AppCompatActivity() {
                     "Empêche de désinstaller ou désactiver Éveil pendant qu’une alarme sonne."
                 )
             }
-            startActivity(intent)
+            openActivitySafely(intent)
         }
 
         @JavascriptInterface
@@ -572,7 +644,7 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
+            openActivitySafely(intent)
         }
 
         @JavascriptInterface
@@ -584,7 +656,7 @@ class MainActivity : AppCompatActivity() {
                 ).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
-                startActivity(intent)
+                openActivitySafely(intent)
             }
         }
 
@@ -597,18 +669,57 @@ class MainActivity : AppCompatActivity() {
             ).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            startActivity(intent)
+            openActivitySafely(intent)
         }
 
         @JavascriptInterface
         fun requestNotificationPermission() {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                ActivityCompat.requestPermissions(
-                    this@MainActivity,
-                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                    1001
-                )
+            runOnUiThread {
+                val notifSettingsIntent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    val runtimeGranted = hasPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    val prefs = getSharedPreferences("eveil_perm_prefs", Context.MODE_PRIVATE)
+                    val askedBefore = prefs.getBoolean("asked_notif", false)
+                    val shouldShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(
+                        this@MainActivity,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    )
+                    if (runtimeGranted || (askedBefore && !shouldShowRationale)) {
+                        // Permission déjà refusée définitivement ou notifications coupées dans les paramètres
+                        openActivitySafely(notifSettingsIntent)
+                    } else {
+                        prefs.edit().putBoolean("asked_notif", true).apply()
+                        ActivityCompat.requestPermissions(
+                            this@MainActivity,
+                            arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                            REQ_NOTIFICATIONS
+                        )
+                    }
+                } else {
+                    openActivitySafely(notifSettingsIntent)
+                }
             }
+        }
+
+        @JavascriptInterface
+        fun requestFullScreenIntentPermission() {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                    Uri.parse("package:$packageName")
+                ).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                openActivitySafely(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun setActiveAlarmId(alarmId: String) {
+            currentActiveAlarmId = alarmId
         }
 
         @JavascriptInterface
@@ -624,7 +735,9 @@ class MainActivity : AppCompatActivity() {
             runOnUiThread {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
-            AlarmForegroundService.stopIfRunning(this@MainActivity)
+            if (!isActiveAlarm) {
+                AlarmForegroundService.stopIfRunning(this@MainActivity)
+            }
             AntiCheatPrefs.isAlarmRinging = isActiveAlarm
             val shouldLockVolume = isActiveAlarm && AntiCheatPrefs.preventVolumeDown(this@MainActivity)
             AlarmAudioPlayer.start(
@@ -635,10 +748,19 @@ class MainActivity : AppCompatActivity() {
                 vibrate,
                 lockVolume = shouldLockVolume
             )
+            if (isActiveAlarm && !AlarmForegroundService.isRunning) {
+                // Maintient le service d'alarme actif même si l'alarme s'est déclenchée app ouverte
+                AlarmForegroundService.ensureGuardRunning(
+                    this@MainActivity,
+                    currentActiveAlarmId,
+                    label.ifBlank { "Réveil" }
+                )
+            }
             if (watchVibration) {
                 WatchNotifier.startRingingPulses(
                     this@MainActivity,
-                    label.ifBlank { "Réveil" }
+                    label.ifBlank { "Réveil" },
+                    currentActiveAlarmId.ifBlank { null }
                 )
             }
         }
@@ -646,6 +768,7 @@ class MainActivity : AppCompatActivity() {
         @JavascriptInterface
         fun stopAlarmSound() {
             AntiCheatPrefs.isAlarmRinging = false
+            currentActiveAlarmId = ""
             cancelBounceBack()
             AlarmAudioPlayer.stop()
             WatchNotifier.stop(this@MainActivity)
@@ -709,6 +832,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_OPEN_TAB = "extra_open_tab"
+        const val EXTRA_WAKE_CHECK_ALARM_ID = "extra_wake_check_alarm_id"
 
         private const val REQ_NOTIFICATIONS = 1001
         private const val REQ_RECORD_AUDIO = 1002
@@ -718,7 +842,8 @@ class MainActivity : AppCompatActivity() {
         fun createOpenAppIntent(
             context: Context,
             openTab: String? = null,
-            alarmId: String? = null
+            alarmId: String? = null,
+            wakeCheckAlarmId: String? = null
         ): Intent {
             return Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_MAIN
@@ -733,6 +858,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (!alarmId.isNullOrEmpty()) {
                     putExtra(AlarmForegroundService.EXTRA_ALARM_ID, alarmId)
+                }
+                if (!wakeCheckAlarmId.isNullOrEmpty()) {
+                    putExtra(EXTRA_WAKE_CHECK_ALARM_ID, wakeCheckAlarmId)
                 }
             }
         }

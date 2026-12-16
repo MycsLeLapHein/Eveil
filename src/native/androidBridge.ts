@@ -6,6 +6,7 @@ export interface AndroidPermissionStatus {
   exactAlarm: boolean;
   battery: boolean;
   notifications: boolean;
+  fullScreenIntent?: boolean;
   microphone?: boolean;
   camera?: boolean;
   deviceAdmin?: boolean;
@@ -77,8 +78,10 @@ interface EveilAndroidNative {
   requestExactAlarmPermission: () => void;
   requestIgnoreBatteryOptimization: () => void;
   requestNotificationPermission: () => void;
+  requestFullScreenIntentPermission?: () => void;
   requestMicrophonePermission?: () => void;
   requestCameraPermission?: () => void;
+  setActiveAlarmId?: (alarmId: string) => void;
   startNativeSleepMonitor?: (startedAtMs: number, micEnabled: boolean) => void;
   stopNativeSleepMonitor?: () => void;
   getNativeSleepMonitorJson?: () => string;
@@ -108,6 +111,7 @@ declare global {
   interface Window {
     EveilAndroid?: EveilAndroidNative;
     __eveilNativeTriggerAlarm?: (alarmId: string) => void;
+    __eveilNativeTriggerWakeCheck?: (alarmId: string) => void;
     __eveilNativeOpenTab?: (tab: string) => void;
   }
 }
@@ -182,6 +186,14 @@ export function requestNotificationPermission(): void {
   window.EveilAndroid?.requestNotificationPermission();
 }
 
+export function requestFullScreenIntentPermission(): void {
+  window.EveilAndroid?.requestFullScreenIntentPermission?.();
+}
+
+export function setNativeActiveAlarmId(alarmId: string): void {
+  window.EveilAndroid?.setActiveAlarmId?.(alarmId);
+}
+
 export function requestMicrophonePermission(): void {
   window.EveilAndroid?.requestMicrophonePermission?.();
 }
@@ -253,23 +265,40 @@ export function purgeExpiredSleepClips(): number {
   }
 }
 
+export interface WakeUpCheckSchedule {
+  alarmId: string;
+  alarmLabel: string;
+  checkAt: number;
+  ringtone: RingtoneId;
+  volume: number;
+}
+
 /**
- * Envoie les prochaines sonneries à AlarmManager. Renvoie le nombre de réveils qu'Android
- * a refusé de programmer (limite d'environ 500 alarmes par app), 0 si tout va bien.
+ * Envoie les prochaines sonneries (y compris rappels et vérification de réveil) à AlarmManager.
+ * Renvoie le nombre de réveils qu'Android a refusé de programmer (limite d'environ 500 alarmes par app),
+ * 0 si tout va bien.
  */
 export function syncAlarmsWithAndroid(
   alarms: Alarm[],
-  snoozeOverride?: { alarmId: string; resumeAt: number } | null
+  snoozeOverride?: { alarmId: string; resumeAt: number } | null,
+  wakeUpCheck?: WakeUpCheckSchedule | null,
+  recentlyFiredMap?: Record<string, number>
 ): number {
   if (!isAndroidApk()) return 0;
-  const now = new Date();
+  const nowMs = Date.now();
   const isSnoozed = (a: Alarm) =>
-    !!snoozeOverride && snoozeOverride.alarmId === a.id && snoozeOverride.resumeAt > Date.now();
-  const payload = alarms
+    !!snoozeOverride && snoozeOverride.alarmId === a.id && snoozeOverride.resumeAt > nowMs;
+
+  const payload: Array<Record<string, unknown>> = alarms
     // Un réveil unique déjà sonné est inactif, mais son rappel doit quand même sonner.
     .filter((a) => a.enabled || isSnoozed(a))
     .map((a) => {
-      const nextDate = getNextOccurrence(a, now);
+      // Si l'alarme vient tout juste de sonner (ex. déclenchée quelques ms avant :00),
+      // on avance la référence de 65 s pour ne jamais reprogrammer la même minute (évite double sonnerie).
+      const firedAt = recentlyFiredMap?.[a.id] ?? 0;
+      const fromDate =
+        firedAt > 0 && nowMs - firedAt < 65_000 ? new Date(nowMs + 65_000) : new Date(nowMs);
+      const nextDate = getNextOccurrence(a, fromDate);
       let triggerAtMs = nextDate ? nextDate.getTime() : 0;
       if (isSnoozed(a)) {
         triggerAtMs = snoozeOverride!.resumeAt;
@@ -284,10 +313,28 @@ export function syncAlarmsWithAndroid(
         volume: a.volume,
         crescendo: a.crescendo,
         watchVibration: a.watchVibration ?? true,
+        isWakeCheck: false,
         triggerAtMs,
       };
     })
-    .filter((item) => item.triggerAtMs > Date.now());
+    .filter((item) => (item.triggerAtMs as number) > nowMs);
+
+  // Programme aussi la vérification de réveil côté natif pour survivre écran éteint / mode Doze
+  if (wakeUpCheck && wakeUpCheck.checkAt > nowMs) {
+    payload.push({
+      id: `wake-check:${wakeUpCheck.alarmId}`,
+      alarmId: wakeUpCheck.alarmId,
+      time: '',
+      days: [],
+      label: wakeUpCheck.alarmLabel,
+      ringtone: wakeUpCheck.ringtone,
+      volume: wakeUpCheck.volume,
+      crescendo: false,
+      watchVibration: true,
+      isWakeCheck: true,
+      triggerAtMs: wakeUpCheck.checkAt,
+    });
+  }
 
   try {
     const failed = Number(window.EveilAndroid!.syncScheduledAlarms(JSON.stringify(payload)));

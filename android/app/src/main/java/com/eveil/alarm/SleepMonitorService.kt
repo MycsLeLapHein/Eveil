@@ -84,19 +84,38 @@ class SleepMonitorService : Service() {
             this,
             Manifest.permission.RECORD_AUDIO
         ) == PackageManager.PERMISSION_GRANTED
-        val useMic = micRequested && hasMicPerm
+        var useMic = micRequested && hasMicPerm
 
         ensureChannel()
-        val notification = buildNotification(useMic)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && useMic) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+        val alreadyForeground = isRunning
+        if (!alreadyForeground || action == ACTION_START) {
+            val notification = buildNotification(useMic)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val desiredType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && useMic) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                }
+                try {
+                    startForeground(NOTIFICATION_ID, notification, desiredType)
+                } catch (_: SecurityException) {
+                    // Android 14/15 interdit parfois de (re)démarrer un FGS MICROPHONE depuis l'arrière-plan :
+                    // on bascule proprement en MEDIA_PLAYBACK pour ne jamais interrompre la session de nuit.
+                    useMic = false
+                    try {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            buildNotification(false),
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                        )
+                    } catch (_: Exception) {
+                        stopSelf()
+                        return START_NOT_STICKY
+                    }
+                }
             } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                startForeground(NOTIFICATION_ID, notification)
             }
-            startForeground(NOTIFICATION_ID, notification, fgType)
-        } else {
-            startForeground(NOTIFICATION_ID, notification)
         }
 
         acquireWakeLock()
@@ -174,6 +193,7 @@ class SleepMonitorService : Service() {
         val sessionDir = File(SleepAudioStorage.clipsRoot(appCtx), sessionFolderName).apply { mkdirs() }
 
         captureThread = Thread({
+            captureThreadAlive = true
             val sampleRate = SleepAudioStorage.SAMPLE_RATE
             val chunkSamples = 2048 // ~128 ms per read
             val chunkBytes = chunkSamples * 2
@@ -435,6 +455,7 @@ class SleepMonitorService : Service() {
             }
 
             finalizeCurrentClip()
+            captureThreadAlive = false
             micActiveFlag = false
             currentLevel = 0
             notifyListener(appCtx)
@@ -453,6 +474,7 @@ class SleepMonitorService : Service() {
             t?.join(1500L)
         } catch (_: InterruptedException) {
         }
+        captureThreadAlive = false
         currentLevel = 0
         micActiveFlag = false
     }
@@ -551,6 +573,9 @@ class SleepMonitorService : Service() {
         private var micActiveFlag = false
 
         @Volatile
+        private var captureThreadAlive = false
+
+        @Volatile
         private var currentLevel = 0
 
         @Volatile
@@ -592,12 +617,31 @@ class SleepMonitorService : Service() {
         fun ensureRunningIfExpected(context: Context) {
             val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             if (!prefs.getBoolean(KEY_RUNNING, false)) return
+
+            // Si le service tourne déjà sainement (et que le fil micro est vivant si demandé),
+            // ne PAS rappeler startForegroundService en arrière-plan (évite SecurityException Android 14/15) :
+            // on se contente de réarmer le watchdog pour les 15 prochaines minutes.
+            val micExpected = prefs.getBoolean(KEY_MIC_ENABLED, false) &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+            if (isRunning && (!micExpected || captureThreadAlive)) {
+                scheduleWatchdog(context)
+                return
+            }
+
             val intent = Intent(context, SleepMonitorService::class.java).apply {
                 action = ACTION_WATCHDOG
             }
             try {
-                ContextCompat.startForegroundService(context, intent)
+                if (isRunning) {
+                    context.startService(intent)
+                } else {
+                    ContextCompat.startForegroundService(context, intent)
+                }
             } catch (_: Exception) {
+                scheduleWatchdog(context)
             }
         }
 

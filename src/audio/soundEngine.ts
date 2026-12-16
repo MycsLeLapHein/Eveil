@@ -1,6 +1,7 @@
 import { AmbientSoundId, ConcreteRingtoneId, RingtoneId } from '../types/alarm';
 import {
   playNativeCheckChime,
+  setNativeActiveAlarmId,
   startNativeAlarmSound,
   stopNativeAlarmSound,
 } from '../native/androidBridge';
@@ -84,6 +85,7 @@ class SoundEngine {
   public startRingtone(
     id: RingtoneId,
     options: {
+      alarmId?: string;
       volume?: number;
       crescendo?: boolean;
       vibrate?: boolean;
@@ -104,6 +106,10 @@ class SoundEngine {
       concreteId = id;
     }
     const targetVolume = Math.min(1, Math.max(0.15, options.volume ?? 0.8));
+
+    if (options.isActiveAlarm && options.alarmId) {
+      setNativeActiveAlarmId(options.alarmId);
+    }
 
     // Inside Android APK: route directly to native USAGE_ALARM (STREAM_ALARM) + optional smartwatch relay
     if (

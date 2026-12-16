@@ -144,13 +144,17 @@ object AlarmScheduler {
         if (id.isEmpty() || triggerAt <= System.currentTimeMillis()) return true
         return try {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+            val isWakeCheck = obj.optBoolean("isWakeCheck", false)
+            val targetAlarmId = obj.optString("alarmId", id)
             val intent = Intent(context, AlarmReceiver::class.java).apply {
-                putExtra(AlarmForegroundService.EXTRA_ALARM_ID, id)
+                putExtra(AlarmForegroundService.EXTRA_ALARM_ID, if (isWakeCheck) targetAlarmId else id)
                 putExtra(AlarmForegroundService.EXTRA_LABEL, obj.optString("label", "Réveil"))
                 putExtra(AlarmForegroundService.EXTRA_RINGTONE, obj.optString("ringtone", "aube-carillon"))
                 putExtra(AlarmForegroundService.EXTRA_VOLUME, obj.optDouble("volume", 0.85).toFloat())
                 putExtra(AlarmForegroundService.EXTRA_CRESCENDO, obj.optBoolean("crescendo", true))
                 putExtra(AlarmForegroundService.EXTRA_WATCH_VIBRATION, obj.optBoolean("watchVibration", true))
+                putExtra(AlarmForegroundService.EXTRA_IS_WAKE_CHECK, isWakeCheck)
+                putExtra(EXTRA_SCHEDULED_ID, id)
             }
 
             val pendingIntent = PendingIntent.getBroadcast(
@@ -173,6 +177,8 @@ object AlarmScheduler {
             false
         }
     }
+
+    const val EXTRA_SCHEDULED_ID = "extra_scheduled_id"
 
     private fun cancelPendingIntent(context: Context, id: String) {
         if (id.isEmpty()) return

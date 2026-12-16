@@ -81,6 +81,8 @@ const ANTICHEAT_KEY = 'eveil_anticheat_v1';
 const RANDOM_EXCLUDED_KEY = 'eveil_random_excluded_v1';
 const WEB_UPDATE_KEY = 'eveil_web_update_cfg_v1';
 const ACTIVE_SLEEP_KEY = 'eveil_active_sleep_session_v1';
+const ACTIVE_SNOOZE_KEY = 'eveil_active_snooze_v1';
+const PENDING_CHECK_KEY = 'eveil_pending_wake_check_v1';
 const LAST_RING_KEY = 'eveil_last_ring_at_v1';
 const LOCK_WINDOW_KEY = 'eveil_lock_window_min_v1';
 const GUARD_PIN_KEY = 'eveil_guard_pin_v1';
@@ -161,11 +163,21 @@ export default function App() {
   } | null>(null);
   const [ringMuted, setRingMuted] = useState(false);
 
-  // Snooze & Wake-Up Check state
-  const [activeSnooze, setActiveSnooze] = useState<ActiveSnooze | null>(null);
+  // Snooze & Wake-Up Check state (persisted so maxSnoozes & pending checks survive app restarts)
+  const [activeSnooze, setActiveSnooze] = useState<ActiveSnooze | null>(() => {
+    const stored = loadJson<ActiveSnooze | null>(ACTIVE_SNOOZE_KEY, null);
+    if (!stored || stored.resumeAt < Date.now() - 2 * 60 * 60_000) return null;
+    return stored;
+  });
   const activeSnoozeRef = useRef<ActiveSnooze | null>(null);
   activeSnoozeRef.current = activeSnooze;
-  const [pendingCheck, setPendingCheck] = useState<PendingWakeUpCheck | null>(null);
+  const [pendingCheck, setPendingCheck] = useState<PendingWakeUpCheck | null>(() => {
+    const stored = loadJson<PendingWakeUpCheck | null>(PENDING_CHECK_KEY, null);
+    if (!stored || stored.checkAt < Date.now() - 30 * 60_000) return null;
+    return stored;
+  });
+  const pendingCheckRef = useRef<PendingWakeUpCheck | null>(null);
+  pendingCheckRef.current = pendingCheck;
   const [wakeCheckModal, setWakeCheckModal] = useState<{
     check: PendingWakeUpCheck;
     secondsLeft: number;
@@ -212,6 +224,11 @@ export default function App() {
   const [notice, setNotice] = useState<string | null>(null);
 
   const lastTriggeredStampRef = useRef<string>('');
+  const recentlyFiredRef = useRef<Record<string, number>>({});
+  const sleepSessionRef = useRef<ActiveSleepSession | null>(null);
+  sleepSessionRef.current = sleepSession;
+  const nativeMicActiveRef = useRef<boolean>(false);
+  nativeMicActiveRef.current = nativeMicActive;
   const muteRestoreTimerRef = useRef<number | null>(null);
 
   // Sync theme mode (Clair / Sombre / Auto) & chosen harmonized color palette with OS & Android system bars
@@ -311,13 +328,32 @@ export default function App() {
     syncAntiCheatWithAndroid(antiCheat);
   }, [antiCheat]);
 
-  // Sync alarms with native Android AlarmManager whenever alarms or snooze change, and after
-  // each ring (the native side also re-arms recurring alarms on its own when they fire).
+  // Persist active snooze & pending wake-up check across WebView/app restarts
+  useEffect(() => {
+    try {
+      if (activeSnooze) {
+        localStorage.setItem(ACTIVE_SNOOZE_KEY, JSON.stringify(activeSnooze));
+      } else {
+        localStorage.removeItem(ACTIVE_SNOOZE_KEY);
+      }
+      if (pendingCheck) {
+        localStorage.setItem(PENDING_CHECK_KEY, JSON.stringify(pendingCheck));
+      } else {
+        localStorage.removeItem(PENDING_CHECK_KEY);
+      }
+    } catch {
+      // Ignore
+    }
+  }, [activeSnooze, pendingCheck]);
+
+  // Sync alarms, snooze, and wake-up check with native Android AlarmManager whenever state changes
   const syncFailureRef = useRef(0);
   useEffect(() => {
     const failed = syncAlarmsWithAndroid(
       alarms,
-      activeSnooze ? { alarmId: activeSnooze.alarmId, resumeAt: activeSnooze.resumeAt } : null
+      activeSnooze ? { alarmId: activeSnooze.alarmId, resumeAt: activeSnooze.resumeAt } : null,
+      pendingCheck,
+      recentlyFiredRef.current
     );
     if (failed > 0 && failed !== syncFailureRef.current) {
       showNotice(
@@ -325,9 +361,9 @@ export default function App() {
       );
     }
     syncFailureRef.current = failed;
-  }, [alarms, activeSnooze, ringingState]);
+  }, [alarms, activeSnooze, pendingCheck, ringingState]);
 
-  // Resync when the app comes back to the foreground (the next day may need to be scheduled)
+  // Resync alarms (and restore mic capture if Android 14/15 downgraded it in background) on foreground return
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
@@ -335,18 +371,34 @@ export default function App() {
         alarmsRef.current,
         activeSnoozeRef.current
           ? { alarmId: activeSnoozeRef.current.alarmId, resumeAt: activeSnoozeRef.current.resumeAt }
-          : null
+          : null,
+        pendingCheckRef.current,
+        recentlyFiredRef.current
       );
+      if (
+        isAndroidApk() &&
+        sleepSessionRef.current?.micMonitoring &&
+        !nativeMicActiveRef.current &&
+        getAndroidPermissions()?.microphone
+      ) {
+        startNativeSleepMonitor(sleepSessionRef.current.startedAt, true);
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, []);
 
-  // Prompt missing Android overlay/exact-alarm permissions on first APK launch via Options tab
+  // Prompt missing Android overlay/exact-alarm/battery/full-screen permissions on first APK launch via Options tab
   useEffect(() => {
     if (!isAndroidApk()) return;
     const status = getAndroidPermissions();
-    if (status && (!status.overlay || !status.exactAlarm || !status.battery)) {
+    if (
+      status &&
+      (!status.overlay ||
+        !status.exactAlarm ||
+        !status.battery ||
+        status.fullScreenIntent === false)
+    ) {
       if (!localStorage.getItem('eveil_android_onboarded_v1')) {
         localStorage.setItem('eveil_android_onboarded_v1', '1');
         setActiveTab('options');
@@ -509,17 +561,51 @@ export default function App() {
     window.__eveilNativeTriggerAlarm = (alarmId: string) => {
       const target = alarms.find((a) => a.id === alarmId) ?? alarms[0];
       if (!target) return;
+      const firedNow = Date.now();
+      recentlyFiredRef.current[target.id] = firedNow;
+      // Empêche le minuteur JS de redéclencher à :00 si Android a sonné quelques ms en avance
+      const stampDate = new Date(firedNow + 5_000);
+      lastTriggeredStampRef.current = `${stampDate.toDateString()}-${target.time}`;
+
+      let preservedSnoozeCount = 0;
+      if (activeSnoozeRef.current && activeSnoozeRef.current.alarmId === target.id) {
+        preservedSnoozeCount = activeSnoozeRef.current.snoozeCount;
+        setActiveSnooze(null);
+      }
+
       if (target.days.length === 0) {
         setAlarms((prev) =>
           prev.map((a) => (a.id === target.id ? { ...a, enabled: false } : a))
         );
       }
-      setLastRingAt(Date.now());
-      setRingingState({ alarm: target, snoozeCount: 0, isTest: false });
+      setLastRingAt(firedNow);
+      setRingingState({ alarm: target, snoozeCount: preservedSnoozeCount, isTest: false });
       setRingMuted(false);
     };
+
+    window.__eveilNativeTriggerWakeCheck = (alarmId: string) => {
+      const stored = pendingCheckRef.current;
+      const target = alarms.find((a) => a.id === alarmId);
+      const check: PendingWakeUpCheck | null =
+        stored && stored.alarmId === alarmId
+          ? stored
+          : target
+            ? {
+                alarmId: target.id,
+                alarmLabel: target.label,
+                checkAt: Date.now(),
+                ringtone: target.ringtone,
+                volume: target.volume,
+              }
+            : null;
+      if (!check) return;
+      setPendingCheck(null);
+      setWakeCheckModal({ check, secondsLeft: 60 });
+    };
+
     return () => {
       delete window.__eveilNativeTriggerAlarm;
+      delete window.__eveilNativeTriggerWakeCheck;
     };
   }, [alarms]);
 
@@ -533,7 +619,11 @@ export default function App() {
   const launchAlarm = (alarm: Alarm, snoozeCount = 0, isTest = false) => {
     soundEngine.stopAmbient();
     setRingMuted(false);
+    if (!isTest) {
+      recentlyFiredRef.current[alarm.id] = Date.now();
+    }
     soundEngine.startRingtone(alarm.ringtone, {
+      alarmId: alarm.id,
       volume: alarm.volume,
       crescendo: alarm.crescendo,
       vibrate: true,
@@ -892,6 +982,7 @@ export default function App() {
         muteRestoreTimerRef.current = null;
       }
       soundEngine.startRingtone(ringingState.alarm.ringtone, {
+        alarmId: ringingState.alarm.id,
         volume: ringingState.alarm.volume,
         crescendo: false,
         vibrate: true,
@@ -907,6 +998,7 @@ export default function App() {
       muteRestoreTimerRef.current = window.setTimeout(() => {
         setRingMuted(false);
         soundEngine.startRingtone(ringingState.alarm.ringtone, {
+          alarmId: ringingState.alarm.id,
           volume: ringingState.alarm.volume,
           crescendo: false,
           vibrate: true,
