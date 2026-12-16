@@ -10,6 +10,7 @@ import {
   Play,
   Plus,
   SlidersHorizontal,
+  Trash2,
   Volume2,
 } from 'lucide-react';
 import {
@@ -90,6 +91,7 @@ const GUARD_PIN_KEY = 'eveil_guard_pin_v1';
 type GuardedAction =
   | { kind: 'disable'; alarmId: string }
   | { kind: 'delete'; alarmId: string }
+  | { kind: 'deleteMany'; alarmIds: string[] }
   | { kind: 'cancelSnooze'; alarmId: string }
   | { kind: 'save'; alarmId: string; saved: Alarm };
 
@@ -154,6 +156,8 @@ export default function App() {
     { mode: 'locked' | 'challenge'; action: GuardedAction; label: string } | null
   >(null);
   const [editingAlarm, setEditingAlarm] = useState<{ alarm: Alarm; isNew: boolean } | null>(null);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
 
   // Active ringing alarm state
   const [ringingState, setRingingState] = useState<{
@@ -780,6 +784,20 @@ export default function App() {
     if (ringingState) setGuardPrompt(null);
   }, [ringingState]);
 
+  // Reset or prune alarm bulk-selection when leaving the Alarms tab or when alarms change
+  useEffect(() => {
+    if (activeTab !== 'alarms' || alarms.length === 0) {
+      setSelectionMode(false);
+      setSelectedAlarmIds([]);
+      return;
+    }
+    const validIds = new Set(alarms.map((a) => a.id));
+    setSelectedAlarmIds((prev) => {
+      const next = prev.filter((id) => validIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [activeTab, alarms]);
+
   const guardContext = {
     now,
     lastRingAt,
@@ -803,6 +821,8 @@ export default function App() {
       setAlarms((prev) => prev.map((a) => (a.id === action.alarmId ? { ...a, enabled: false } : a)));
     } else if (action.kind === 'delete') {
       applyDeleteAlarm(action.alarmId);
+    } else if (action.kind === 'deleteMany') {
+      applyDeleteManyAlarms(action.alarmIds);
     } else if (action.kind === 'cancelSnooze') {
       setActiveSnooze((curr) => (curr && curr.alarmId === action.alarmId ? null : curr));
       showNotice('Rappel annulé.');
@@ -853,8 +873,79 @@ export default function App() {
 
   const applyDeleteAlarm = (id: string) => {
     setAlarms((prev) => prev.filter((a) => a.id !== id));
+    setActiveSnooze((curr) => (curr && curr.alarmId === id ? null : curr));
+    setPendingCheck((curr) => (curr && curr.alarmId === id ? null : curr));
     setEditingAlarm(null);
     showNotice('Alarme supprimée.');
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedAlarmIds([]);
+  };
+
+  const toggleSelectAlarm = (id: string) => {
+    setSelectedAlarmIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const toggleSelectAllAlarms = () => {
+    setSelectedAlarmIds((prev) =>
+      prev.length === alarms.length ? [] : alarms.map((a) => a.id)
+    );
+  };
+
+  const applyDeleteManyAlarms = (ids: string[]) => {
+    const idSet = new Set(ids);
+    const count = alarmsRef.current.filter((a) => idSet.has(a.id)).length;
+    setAlarms((prev) => prev.filter((a) => !idSet.has(a.id)));
+    setActiveSnooze((curr) => (curr && idSet.has(curr.alarmId) ? null : curr));
+    setPendingCheck((curr) => (curr && idSet.has(curr.alarmId) ? null : curr));
+    setEditingAlarm((curr) => (curr && idSet.has(curr.alarm.id) ? null : curr));
+    setSelectionMode(false);
+    setSelectedAlarmIds([]);
+    if (count > 0) {
+      showNotice(count === 1 ? 'Alarme supprimée.' : `${count} alarmes supprimées.`);
+    }
+  };
+
+  const handleDeleteSelectedAlarms = () => {
+    if (selectedAlarmIds.length === 0) return;
+    const idSet = new Set(selectedAlarmIds);
+    const targets = alarms.filter((a) => idSet.has(a.id));
+    if (targets.length === 0) {
+      exitSelectionMode();
+      return;
+    }
+
+    const ctxNow = { ...guardContext, now: new Date() };
+    let strictestMode: 'free' | 'challenge' | 'locked' = 'free';
+    for (const alarm of targets) {
+      const { level } = getAlarmGuard(alarm, ctxNow);
+      if (level === 'locked') {
+        strictestMode = 'locked';
+        break;
+      }
+      if (level === 'challenge') {
+        strictestMode = 'challenge';
+      }
+    }
+
+    const targetIds = targets.map((a) => a.id);
+    if (strictestMode === 'free') {
+      applyDeleteManyAlarms(targetIds);
+      return;
+    }
+
+    setGuardPrompt({
+      mode: strictestMode,
+      action: { kind: 'deleteMany', alarmIds: targetIds },
+      label:
+        targets.length === 1
+          ? `${targets[0].time} · ${targets[0].label}`
+          : `${targets.length} alarmes sélectionnées`,
+    });
   };
 
   const toggleAlarmEnabled = (id: string) => {
@@ -1305,14 +1396,77 @@ export default function App() {
 
             {/* Right 60% (7 cols): Full-Width Ruled Alarm List */}
             <section className="lg:col-span-7 space-y-4">
-              <div className="flex items-baseline justify-between pb-2">
-                <h1 className="font-display text-2xl sm:text-3xl font-semibold">
-                  Vos alarmes
-                </h1>
-                <span className="text-xs font-medium text-[var(--accent)] font-mono-tabular">
-                  {alarms.filter((a) => a.enabled).length} / {alarms.length} actives
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-1">
+                <div className="flex items-baseline gap-3">
+                  <h1 className="font-display text-2xl sm:text-3xl font-semibold">
+                    Vos alarmes
+                  </h1>
+                  <span className="text-xs font-medium text-[var(--accent)] font-mono-tabular">
+                    {alarms.filter((a) => a.enabled).length} / {alarms.length} actives
+                  </span>
+                </div>
+                {alarms.length > 0 && !selectionMode && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectionMode(true);
+                      setSelectedAlarmIds([]);
+                    }}
+                    className="min-h-[36px] px-3 rounded-md border border-black/12 dark:border-white/12 text-xs font-medium text-[#66645E] dark:text-[#9C9A92] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors duration-150"
+                  >
+                    Sélectionner
+                  </button>
+                )}
               </div>
+
+              {selectionMode && sortedAlarms.length > 0 && (
+                <div className="border-t border-black/10 dark:border-white/10 pt-3 flex flex-wrap items-center justify-between gap-3">
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllAlarms}
+                    className="min-h-[40px] inline-flex items-center gap-2.5 text-xs font-medium text-[#181816] dark:text-[#F4F3EF] hover:text-[var(--accent)] transition-colors duration-150"
+                  >
+                    <span
+                      className={`w-5 h-5 rounded flex items-center justify-center border transition-colors duration-150 ${
+                        selectedAlarmIds.length === alarms.length && alarms.length > 0
+                          ? 'bg-[var(--accent)] border-[var(--accent)] text-[#FAF9F6]'
+                          : 'border-black/25 dark:border-white/25'
+                      }`}
+                    >
+                      {selectedAlarmIds.length === alarms.length && alarms.length > 0 && (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                    </span>
+                    <span>
+                      {selectedAlarmIds.length === alarms.length
+                        ? 'Tout désélectionner'
+                        : 'Tout sélectionner'}
+                    </span>
+                    <span className="font-mono-tabular text-[#66645E] dark:text-[#9C9A92]">
+                      ({selectedAlarmIds.length}/{alarms.length})
+                    </span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={exitSelectionMode}
+                      className="min-h-[40px] px-3 rounded-md border border-black/12 dark:border-white/12 text-xs font-medium hover:bg-black/5 dark:hover:bg-white/8 transition-colors duration-150"
+                    >
+                      Annuler
+                    </button>
+                    <button
+                      type="button"
+                      disabled={selectedAlarmIds.length === 0}
+                      onClick={handleDeleteSelectedAlarms}
+                      className="min-h-[40px] px-3.5 rounded-md bg-[var(--accent)] hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed text-[#FAF9F6] text-xs font-medium inline-flex items-center gap-1.5 transition-opacity duration-150 whitespace-nowrap"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Supprimer ({selectedAlarmIds.length})
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {sortedAlarms.length === 0 ? (
                 <div className="border-y border-black/10 dark:border-white/10 py-14 text-center space-y-4">
@@ -1337,106 +1491,146 @@ export default function App() {
                       alarm.mission === 'none'
                         ? MISSION_LABELS.none.short
                         : `${MISSION_LABELS[alarm.mission].short} (${DIFFICULTY_LABELS[alarm.difficulty]})`;
+                    const isSelected = selectionMode && selectedAlarmIds.includes(alarm.id);
 
                     return (
                       <article
                         key={alarm.id}
-                        className={`py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-opacity duration-150 ${
-                          alarm.enabled ? 'opacity-100' : 'opacity-55'
+                        onClick={selectionMode ? () => toggleSelectAlarm(alarm.id) : undefined}
+                        className={`py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors duration-150 ${
+                          selectionMode
+                            ? `cursor-pointer select-none ${
+                                isSelected
+                                  ? 'bg-[var(--accent-soft)] -mx-3 px-3 rounded-md opacity-100'
+                                  : alarm.enabled
+                                    ? 'opacity-100'
+                                    : 'opacity-65'
+                              }`
+                            : alarm.enabled
+                              ? 'opacity-100'
+                              : 'opacity-55'
                         }`}
                       >
-                        {/* Alarm time & clean unboxed metadata */}
-                        <div
-                          onClick={() => setEditingAlarm({ alarm, isNew: false })}
-                          className="flex-1 min-w-0 cursor-pointer group"
-                        >
-                          <div className="flex items-baseline gap-3.5">
-                            <span className="font-mono-tabular text-4xl sm:text-[2.65rem] font-semibold tracking-tight leading-none group-hover:text-[var(--accent)] transition-colors">
-                              {alarm.time}
-                            </span>
-                            <span className="text-base font-medium truncate">
-                              {alarm.label}
-                            </span>
-                          </div>
-
-                          <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#66645E] dark:text-[#9C9A92]">
-                            <span
-                              className={`font-medium ${
-                                alarm.enabled
-                                  ? 'text-[var(--accent)]'
-                                  : 'text-[#66645E] dark:text-[#9C9A92]'
+                        <div className="flex items-start sm:items-center gap-3.5 flex-1 min-w-0">
+                          {selectionMode && (
+                            <button
+                              type="button"
+                              role="checkbox"
+                              aria-checked={isSelected}
+                              aria-label={`Sélectionner ${alarm.time} ${alarm.label}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleSelectAlarm(alarm.id);
+                              }}
+                              className={`mt-1.5 sm:mt-0 w-5 h-5 shrink-0 rounded flex items-center justify-center border transition-colors duration-150 ${
+                                isSelected
+                                  ? 'bg-[var(--accent)] border-[var(--accent)] text-[#FAF9F6]'
+                                  : 'border-black/25 dark:border-white/25 bg-transparent'
                               }`}
                             >
-                              {formatDaysSummary(alarm.days)}
-                            </span>
-                            <span aria-hidden="true">·</span>
-                            <span>{missionLabel}</span>
-                            <span aria-hidden="true">·</span>
-                            <span>{ringName}</span>
-                            {guardLevel !== 'free' && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span className="inline-flex items-center gap-1 font-medium text-[var(--accent)]">
-                                  <Lock className="w-3 h-3" />
-                                  {guardLevel === 'locked' ? 'Verrouillé' : 'Code requis'}
-                                </span>
-                              </>
-                            )}
-                            {alarm.snoozeMinutes > 0 && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>Rappel {alarm.snoozeMinutes} min</span>
-                              </>
-                            )}
-                            {alarm.wakeUpCheck && (
-                              <>
-                                <span aria-hidden="true">·</span>
-                                <span>Vérif. réveil</span>
-                              </>
-                            )}
+                              {isSelected && <Check className="w-3.5 h-3.5" />}
+                            </button>
+                          )}
+
+                          {/* Alarm time & clean unboxed metadata */}
+                          <div
+                            onClick={
+                              selectionMode
+                                ? undefined
+                                : () => setEditingAlarm({ alarm, isNew: false })
+                            }
+                            className="flex-1 min-w-0 cursor-pointer group"
+                          >
+                            <div className="flex items-baseline gap-3.5">
+                              <span className="font-mono-tabular text-4xl sm:text-[2.65rem] font-semibold tracking-tight leading-none group-hover:text-[var(--accent)] transition-colors">
+                                {alarm.time}
+                              </span>
+                              <span className="text-base font-medium truncate">
+                                {alarm.label}
+                              </span>
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[#66645E] dark:text-[#9C9A92]">
+                              <span
+                                className={`font-medium ${
+                                  alarm.enabled
+                                    ? 'text-[var(--accent)]'
+                                    : 'text-[#66645E] dark:text-[#9C9A92]'
+                                }`}
+                              >
+                                {formatDaysSummary(alarm.days)}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span>{missionLabel}</span>
+                              <span aria-hidden="true">·</span>
+                              <span>{ringName}</span>
+                              {guardLevel !== 'free' && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="inline-flex items-center gap-1 font-medium text-[var(--accent)]">
+                                    <Lock className="w-3 h-3" />
+                                    {guardLevel === 'locked' ? 'Verrouillé' : 'Code requis'}
+                                  </span>
+                                </>
+                              )}
+                              {alarm.snoozeMinutes > 0 && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>Rappel {alarm.snoozeMinutes} min</span>
+                                </>
+                              )}
+                              {alarm.wakeUpCheck && (
+                                <>
+                                  <span aria-hidden="true">·</span>
+                                  <span>Vérif. réveil</span>
+                                </>
+                              )}
+                            </div>
                           </div>
                         </div>
 
-                        {/* Action controls: Test, Edit, Tactile Switch */}
-                        <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                          <button
-                            type="button"
-                            onClick={() => launchAlarm(alarm, 0, true)}
-                            title="Déclencher maintenant pour tester la sonnerie et le défi"
-                            className="min-h-[42px] px-3 rounded-md border border-black/12 dark:border-white/12 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
-                          >
-                            <Play className="w-3.5 h-3.5" />
-                            Tester
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingAlarm({ alarm, isNew: false })}
-                            aria-label={`Modifier ${alarm.label}`}
-                            className="min-w-[42px] min-h-[42px] rounded-md border border-black/12 dark:border-white/12 flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/8 transition-colors"
-                          >
-                            <Pencil className="w-4 h-4" />
-                          </button>
+                        {/* Action controls: Test, Edit, Tactile Switch (hidden in selection mode) */}
+                        {!selectionMode && (
+                          <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
+                            <button
+                              type="button"
+                              onClick={() => launchAlarm(alarm, 0, true)}
+                              title="Déclencher maintenant pour tester la sonnerie et le défi"
+                              className="min-h-[42px] px-3 rounded-md border border-black/12 dark:border-white/12 text-xs font-medium inline-flex items-center gap-1.5 hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors whitespace-nowrap"
+                            >
+                              <Play className="w-3.5 h-3.5" />
+                              Tester
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditingAlarm({ alarm, isNew: false })}
+                              aria-label={`Modifier ${alarm.label}`}
+                              className="min-w-[42px] min-h-[42px] rounded-md border border-black/12 dark:border-white/12 flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/8 transition-colors"
+                            >
+                              <Pencil className="w-4 h-4" />
+                            </button>
 
-                          {/* Tactile Braun-style toggle switch */}
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={alarm.enabled}
-                            aria-label={`${alarm.enabled ? 'Désactiver' : 'Activer'} ${alarm.label}`}
-                            onClick={() => toggleAlarmEnabled(alarm.id)}
-                            className={`relative ml-1 w-12 h-7 rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
-                              alarm.enabled
-                                ? 'bg-[var(--accent)]'
-                                : 'bg-black/15 dark:bg-white/18'
-                            }`}
-                          >
-                            <span
-                              className={`block w-5 h-5 rounded-full bg-[#FAF9F6] transition-transform duration-150 ${
-                                alarm.enabled ? 'translate-x-6' : 'translate-x-1'
+                            {/* Tactile Braun-style toggle switch */}
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={alarm.enabled}
+                              aria-label={`${alarm.enabled ? 'Désactiver' : 'Activer'} ${alarm.label}`}
+                              onClick={() => toggleAlarmEnabled(alarm.id)}
+                              className={`relative ml-1 w-12 h-7 rounded-full transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)] ${
+                                alarm.enabled
+                                  ? 'bg-[var(--accent)]'
+                                  : 'bg-black/15 dark:bg-white/18'
                               }`}
-                            />
-                          </button>
-                        </div>
+                            >
+                              <span
+                                className={`block w-5 h-5 rounded-full bg-[#FAF9F6] transition-transform duration-150 ${
+                                  alarm.enabled ? 'translate-x-6' : 'translate-x-1'
+                                }`}
+                              />
+                            </button>
+                          </div>
+                        )}
                       </article>
                     );
                   })}
@@ -1605,14 +1799,26 @@ export default function App() {
               {guardPrompt.label}
             </div>
             <h2 className="font-display text-2xl font-semibold text-balance">
-              {guardPrompt.mode === 'locked' ? 'Réveil verrouillé' : 'Code PIN obligatoire'}
+              {guardPrompt.mode === 'locked'
+                ? guardPrompt.action.kind === 'deleteMany' &&
+                  guardPrompt.action.alarmIds.length > 1
+                  ? 'Réveils verrouillés'
+                  : 'Réveil verrouillé'
+                : 'Code PIN obligatoire'}
             </h2>
             <p className="text-sm text-[#66645E] dark:text-[#9C9A92]">
-              {guardPrompt.mode === 'locked'
-                ? `Un réveil vient de sonner et celui-ci est programmé dans les ${lockWindowMin} minutes qui suivent.`
-                : `Ce réveil sonne dans moins de ${FREE_CHANGE_HOURS} h.`}{' '}
+              {guardPrompt.action.kind === 'deleteMany' &&
+              guardPrompt.action.alarmIds.length > 1
+                ? guardPrompt.mode === 'locked'
+                  ? `Au moins un des réveils sélectionnés est programmé dans les ${lockWindowMin} minutes suivant la dernière sonnerie.`
+                  : `Au moins un des réveils sélectionnés sonne dans moins de ${FREE_CHANGE_HOURS} h.`
+                : guardPrompt.mode === 'locked'
+                  ? `Un réveil vient de sonner et celui-ci est programmé dans les ${lockWindowMin} minutes qui suivent.`
+                  : `Ce réveil sonne dans moins de ${FREE_CHANGE_HOURS} h.`}{' '}
               {guardPin
-                ? 'Entrez votre code PIN pour le désactiver, le modifier ou le supprimer.'
+                ? guardPrompt.action.kind === 'deleteMany'
+                  ? 'Entrez votre code PIN pour confirmer la suppression.'
+                  : 'Entrez votre code PIN pour le désactiver, le modifier ou le supprimer.'
                 : 'Aucun code PIN n’est encore défini : créez-le maintenant. Il vous sera demandé à chaque fois.'}
             </p>
             {guardPin ? (
@@ -1644,7 +1850,10 @@ export default function App() {
               onClick={() => setGuardPrompt(null)}
               className="w-full min-h-[44px] rounded-lg border border-black/12 dark:border-white/12 text-sm font-medium"
             >
-              Annuler, je garde mon réveil
+              {guardPrompt.action.kind === 'deleteMany' &&
+              guardPrompt.action.alarmIds.length > 1
+                ? 'Annuler, je garde mes réveils'
+                : 'Annuler, je garde mon réveil'}
             </button>
           </div>
         </div>
