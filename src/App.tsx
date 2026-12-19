@@ -12,6 +12,7 @@ import {
   SlidersHorizontal,
   Trash2,
   Volume2,
+  ChevronDown,
 } from 'lucide-react';
 import {
   ActiveSleepSession,
@@ -162,6 +163,17 @@ export default function App() {
     { mode: 'locked' | 'challenge'; action: GuardedAction; label: string } | null
   >(null);
   const [editingAlarm, setEditingAlarm] = useState<{ alarm: Alarm; isNew: boolean } | null>(null);
+  const [alarmsView, setAlarmsView] = useState<'compact' | 'all'>(() =>
+    localStorage.getItem('eveil_alarms_view_v1') === 'all' ? 'all' : 'compact'
+  );
+  const [openHours, setOpenHours] = useState<string[]>([]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('eveil_alarms_view_v1', alarmsView);
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [alarmsView]);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
 
@@ -1433,6 +1445,35 @@ export default function App() {
                 )}
               </div>
 
+              {sortedAlarms.length > 0 && (
+                <div className="flex gap-2" role="group" aria-label="Affichage des alarmes">
+                  <button
+                    type="button"
+                    onClick={() => setAlarmsView('all')}
+                    aria-pressed={alarmsView === 'all'}
+                    className={`min-h-[40px] px-4 rounded-md border text-xs font-medium ${
+                      alarmsView === 'all'
+                        ? 'bg-[var(--accent)] text-[#FAF9F6] border-transparent'
+                        : 'border-black/15 dark:border-white/15'
+                    }`}
+                  >
+                    Tout voir
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAlarmsView('compact')}
+                    aria-pressed={alarmsView === 'compact'}
+                    className={`min-h-[40px] px-4 rounded-md border text-xs font-medium ${
+                      alarmsView === 'compact'
+                        ? 'bg-[var(--accent)] text-[#FAF9F6] border-transparent'
+                        : 'border-black/15 dark:border-white/15'
+                    }`}
+                  >
+                    Compact
+                  </button>
+                </div>
+              )}
+
               {selectionMode && sortedAlarms.length > 0 && (
                 <div className="border-t border-black/10 dark:border-white/10 pt-3 flex flex-wrap items-center justify-between gap-3">
                   <button
@@ -1496,8 +1537,8 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
-                  {sortedAlarms.map((alarm) => {
+              (() => {
+                const renderAlarm = (alarm: Alarm) => {
                     const ringName =
                       RINGTONES.find((r) => r.id === alarm.ringtone)?.name ?? alarm.ringtone;
                     const guardLevel = getAlarmGuard(alarm, guardContext).level;
@@ -1647,8 +1688,59 @@ export default function App() {
                         )}
                       </article>
                     );
-                  })}
-                </div>
+                };
+                const listCls =
+                  'divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10';
+                if (alarmsView === 'all') {
+                  return <div className={listCls}>{sortedAlarms.map(renderAlarm)}</div>;
+                }
+                const groups = new Map<string, Alarm[]>();
+                for (const a of sortedAlarms) {
+                  const h = a.time.slice(0, 2);
+                  groups.set(h, [...(groups.get(h) ?? []), a]);
+                }
+                return (
+                  <div className={listCls}>
+                    {[...groups.entries()].map(([h, list]) => {
+                      const hourNum = parseInt(h, 10);
+                      const open = openHours.includes(h);
+                      const activeCount = list.filter((a) => a.enabled).length;
+                      return (
+                        <div key={h}>
+                          <button
+                            type="button"
+                            aria-expanded={open}
+                            onClick={() =>
+                              setOpenHours((prev) =>
+                                prev.includes(h) ? prev.filter((x) => x !== h) : [...prev, h]
+                              )
+                            }
+                            className="w-full min-h-[56px] py-3 flex items-center justify-between gap-3 text-left hover:text-[var(--accent)] transition-colors"
+                          >
+                            <span className="flex items-baseline gap-3">
+                              <span className="font-mono-tabular text-2xl font-semibold">
+                                {hourNum}h – {(hourNum + 1) % 24}h
+                              </span>
+                              <span className="text-xs text-[#66645E] dark:text-[#9C9A92]">
+                                {list.length} réveil{list.length > 1 ? 's' : ''}
+                                {activeCount !== list.length ? ` · ${activeCount} actif${activeCount > 1 ? 's' : ''}` : ''}
+                              </span>
+                            </span>
+                            <ChevronDown
+                              className={`w-5 h-5 shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
+                            />
+                          </button>
+                          {open && (
+                            <div className="divide-y divide-black/10 dark:divide-white/10 border-t border-black/10 dark:border-white/10 pl-3">
+                              {list.map(renderAlarm)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
               )}
             </section>
           </div>
