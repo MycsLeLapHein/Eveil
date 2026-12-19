@@ -86,6 +86,7 @@ const ACTIVE_SNOOZE_KEY = 'eveil_active_snooze_v1';
 const PENDING_CHECK_KEY = 'eveil_pending_wake_check_v1';
 const LAST_RING_KEY = 'eveil_last_ring_at_v1';
 const LOCK_WINDOW_KEY = 'eveil_lock_window_min_v1';
+const ALARM_VOLUME_KEY = 'eveil_alarm_volume_v1';
 const GUARD_PIN_KEY = 'eveil_guard_pin_v1';
 
 type GuardedAction =
@@ -138,6 +139,11 @@ export default function App() {
       preventAppExit: true,
     })
   );
+
+  const [alarmVolume, setAlarmVolume] = useState<number>(() => {
+    const v = loadJson<number>(ALARM_VOLUME_KEY, 0.85);
+    return typeof v === 'number' && v >= 0.2 && v <= 1 ? v : 0.85;
+  });
 
   const [now, setNow] = useState<Date>(() => new Date());
 
@@ -296,6 +302,14 @@ export default function App() {
       // Ignore
     }
   }, [lastRingAt, lockWindowMin, guardPin]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(ALARM_VOLUME_KEY, JSON.stringify(alarmVolume));
+    } catch {
+      // Ignore
+    }
+  }, [alarmVolume]);
 
   useEffect(() => {
     try {
@@ -742,7 +756,7 @@ export default function App() {
       mission: 'math',
       difficulty: 'medium',
       ringtone: defaultRingtone,
-      volume: 0.85,
+      volume: alarmVolume,
       crescendo: true,
       snoozeMinutes: 5,
       maxSnoozes: 2,
@@ -768,7 +782,7 @@ export default function App() {
       mission: 'math',
       difficulty: 'easy',
       ringtone: defaultRingtone,
-      volume: 0.75,
+      volume: alarmVolume,
       crescendo: true,
       snoozeMinutes: 3,
       maxSnoozes: 1,
@@ -1721,6 +1735,23 @@ export default function App() {
             onChangeGuardPin={(pin) => {
               setGuardPin(pin);
               showNotice('Code PIN enregistré.');
+            }}
+            alarmVolume={alarmVolume}
+            onChangeAlarmVolume={(volume) => {
+              if (
+                volume < alarmVolume &&
+                alarms.some(
+                  (a) => a.volume > volume && getAlarmGuard(a, guardContext).level !== 'free'
+                )
+              ) {
+                showNotice(
+                  `Impossible de baisser le volume quand un réveil sonne dans moins de ${FREE_CHANGE_HOURS} h.`
+                );
+                return;
+              }
+              setAlarmVolume(volume);
+              setAlarms((prev) => prev.map((a) => ({ ...a, volume })));
+              showNotice(`Volume des alarmes réglé sur ${Math.round(volume * 100)} %.`);
             }}
             lockWindowMin={lockWindowMin}
             onChangeLockWindow={(minutes) => {

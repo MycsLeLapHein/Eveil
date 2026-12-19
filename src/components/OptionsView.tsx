@@ -11,6 +11,7 @@ import {
   Shield,
   Smartphone,
   Sun,
+  Volume2,
   Watch,
 } from 'lucide-react';
 import {
@@ -49,6 +50,8 @@ interface OptionsViewProps {
   onNotify: (msg: string) => void;
   lockWindowMin: number;
   onChangeLockWindow: (minutes: number) => void;
+  alarmVolume: number;
+  onChangeAlarmVolume: (volume: number) => void;
   guardPin: string | null;
   onChangeGuardPin: (pin: string) => void;
 }
@@ -89,6 +92,8 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   onChangeAntiCheat,
   lockWindowMin,
   onChangeLockWindow,
+  alarmVolume,
+  onChangeAlarmVolume,
   guardPin,
   onChangeGuardPin,
   updateStatus,
@@ -98,6 +103,11 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   onNotify,
 }) => {
   const nativeMode = isAndroidApk();
+  const [volumeDraft, setVolumeDraft] = useState(alarmVolume);
+  useEffect(() => setVolumeDraft(alarmVolume), [alarmVolume]);
+  const commitVolume = () => {
+    if (Math.abs(volumeDraft - alarmVolume) > 0.001) onChangeAlarmVolume(volumeDraft);
+  };
   const [perms, setPerms] = useState<AndroidPermissionStatus | null>(() => getAndroidPermissions());
   const [watchTestSent, setWatchTestSent] = useState(false);
   // PIN change flow: check the current code first, then choose the new one
@@ -463,6 +473,40 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
                 </span>
               )}
             </div>
+          </div>
+        </section>
+
+        {/* SECTION 2a: Volume des sonneries */}
+        <section className="space-y-4">
+          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
+            <Volume2 className="w-4 h-4" />
+            Volume des sonneries
+          </div>
+          <div className="border-y border-black/10 dark:border-white/10 py-5 space-y-3">
+            <div className="flex items-center justify-between gap-6">
+              <div className="text-base font-medium">Volume de toutes les alarmes</div>
+              <span className="font-mono-tabular font-medium text-[var(--accent)]">
+                {Math.round(volumeDraft * 100)} %
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0.2}
+              max={1}
+              step={0.05}
+              value={volumeDraft}
+              onChange={(e) => setVolumeDraft(Number(e.target.value))}
+              onPointerUp={commitVolume}
+              onTouchEnd={commitVolume}
+              onKeyUp={commitVolume}
+              onBlur={commitVolume}
+              aria-label="Volume de toutes les alarmes"
+              className="w-full accent-[var(--accent)]"
+            />
+            <p className="text-xs text-[#66645E] dark:text-[#9C9A92] leading-relaxed">
+              Ce réglage s’applique à toutes vos alarmes, y compris celles déjà créées, et aux
+              prochaines. Vous pouvez toujours ajuster une alarme seule dans sa fiche.
+            </p>
           </div>
         </section>
 
