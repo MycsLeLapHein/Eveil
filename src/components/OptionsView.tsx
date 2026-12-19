@@ -3,6 +3,7 @@ import { FREE_CHANGE_HOURS, LOCK_WINDOW_OPTIONS } from '../utils/alarmGuard';
 import { PinPad, PinSetup } from './PinPad';
 import {
   Check,
+  ChevronDown,
   Download,
   Monitor,
   Moon,
@@ -83,6 +84,43 @@ const SwitchControl: React.FC<SwitchControlProps> = ({ checked, onChange, label,
   </button>
 );
 
+const SECTION_IDS = [
+  'apparence',
+  'protection-sonnerie',
+  'volume',
+  'protection-reveils',
+  'maj',
+  'autorisations',
+] as const;
+const OPEN_KEY = 'eveil_options_open_v1';
+
+interface SectionProps {
+  id: string;
+  icon: React.ReactNode;
+  title: string;
+  isOpen: boolean;
+  onToggle: (id: string) => void;
+  children: React.ReactNode;
+}
+
+const Section: React.FC<SectionProps> = ({ id, icon, title, isOpen, onToggle, children }) => (
+  <section className="space-y-4">
+    <button
+      type="button"
+      onClick={() => onToggle(id)}
+      aria-expanded={isOpen}
+      className="w-full min-h-[44px] flex items-center justify-between gap-2 text-xs font-medium text-[var(--accent)] border-b border-black/10 dark:border-white/10"
+    >
+      <span className="inline-flex items-center gap-2">
+        {icon}
+        {title}
+      </span>
+      <ChevronDown className={`w-4 h-4 transition-transform ${isOpen ? 'rotate-180' : ''}`} />
+    </button>
+    {isOpen && children}
+  </section>
+);
+
 export const OptionsView: React.FC<OptionsViewProps> = ({
   themeMode,
   onChangeThemeMode,
@@ -103,6 +141,27 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
   onNotify,
 }) => {
   const nativeMode = isAndroidApk();
+  // Sections repliables : tout replié par défaut (mode compact), choix mémorisé
+  const [openIds, setOpenIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(OPEN_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(OPEN_KEY, JSON.stringify(openIds));
+    } catch {
+      /* stockage indisponible */
+    }
+  }, [openIds]);
+  const isOpen = (id: string) => openIds.includes(id);
+  const toggle = (id: string) =>
+    setOpenIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+  const allOpen = openIds.length >= SECTION_IDS.length;
   const [volumeDraft, setVolumeDraft] = useState(alarmVolume);
   useEffect(() => setVolumeDraft(alarmVolume), [alarmVolume]);
   const commitVolume = () => {
@@ -303,13 +362,35 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
       </aside>
 
       {/* Right Column (8 cols): Clean Ruled Sections */}
-      <div className="lg:col-span-8 space-y-12">
+      <div className="lg:col-span-8 space-y-6">
+        <div className="flex gap-2" role="group" aria-label="Affichage des options">
+          <button
+            type="button"
+            onClick={() => setOpenIds([...SECTION_IDS])}
+            aria-pressed={allOpen}
+            className={`min-h-[40px] px-4 rounded-md border text-xs font-medium ${
+              allOpen
+                ? 'bg-[var(--accent)] text-[#FAF9F6] border-transparent'
+                : 'border-black/15 dark:border-white/15'
+            }`}
+          >
+            Tout voir
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpenIds([])}
+            aria-pressed={openIds.length === 0}
+            className={`min-h-[40px] px-4 rounded-md border text-xs font-medium ${
+              openIds.length === 0
+                ? 'bg-[var(--accent)] text-[#FAF9F6] border-transparent'
+                : 'border-black/15 dark:border-white/15'
+            }`}
+          >
+            Compact
+          </button>
+        </div>
         {/* SECTION 1: Apparence & Couleurs (Clair / Sombre / Auto + 2 Homme + 2 Femme) */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
-            <Palette className="w-4 h-4" />
-            Apparence & thèmes
-          </div>
+        <Section id="apparence" icon={<Palette className="w-4 h-4" />} title="Apparence & thèmes" isOpen={isOpen('apparence')} onToggle={toggle}>
 
           <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
             {/* Mode Clair / Sombre / Auto */}
@@ -398,14 +479,10 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               </div>
             </div>
           </div>
-        </section>
+        </Section>
 
         {/* SECTION 2: Anti-Cheat Protections */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
-            <Shield className="w-4 h-4" />
-            Protection pendant la sonnerie
-          </div>
+        <Section id="protection-sonnerie" icon={<Shield className="w-4 h-4" />} title="Protection pendant la sonnerie" isOpen={isOpen('protection-sonnerie')} onToggle={toggle}>
           <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
             <div className="py-5 flex items-center justify-between gap-6">
               <div className="min-w-0 space-y-1">
@@ -474,14 +551,10 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               )}
             </div>
           </div>
-        </section>
+        </Section>
 
         {/* SECTION 2a: Volume des sonneries */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
-            <Volume2 className="w-4 h-4" />
-            Volume des sonneries
-          </div>
+        <Section id="volume" icon={<Volume2 className="w-4 h-4" />} title="Volume des sonneries" isOpen={isOpen('volume')} onToggle={toggle}>
           <div className="border-y border-black/10 dark:border-white/10 py-5 space-y-3">
             <div className="flex items-center justify-between gap-6">
               <div className="text-base font-medium">Volume de toutes les alarmes</div>
@@ -508,14 +581,10 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               prochaines. Vous pouvez toujours ajuster une alarme seule dans sa fiche.
             </p>
           </div>
-        </section>
+        </Section>
 
         {/* SECTION 2b: Alarm deactivation protection */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
-            <Shield className="w-4 h-4" />
-            Protection contre la désactivation des réveils
-          </div>
+        <Section id="protection-reveils" icon={<Shield className="w-4 h-4" />} title="Protection contre la désactivation des réveils" isOpen={isOpen('protection-reveils')} onToggle={toggle}>
           <div className="border-y border-black/10 dark:border-white/10 py-5 space-y-4">
             <ul className="text-xs text-[#66645E] dark:text-[#9C9A92] leading-relaxed space-y-1.5 list-disc pl-4">
               <li>
@@ -592,14 +661,10 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               </div>
             )}
           </div>
-        </section>
+        </Section>
 
         {/* SECTION 3: Automatic GitHub APK Updates */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
-            <Download className="w-4 h-4" />
-            Mise à jour automatique (GitHub)
-          </div>
+        <Section id="maj" icon={<Download className="w-4 h-4" />} title="Mise à jour automatique (GitHub)" isOpen={isOpen('maj')} onToggle={toggle}>
 
           <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
             <div className="py-5 flex items-center justify-between gap-6">
@@ -705,14 +770,10 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               )}
             </div>
           </div>
-        </section>
+        </Section>
 
         {/* SECTION 4: Android Permissions & Smartwatch Relay */}
-        <section className="space-y-4">
-          <div className="flex items-center gap-2 text-xs font-medium text-[var(--accent)]">
-            <Smartphone className="w-4 h-4" />
-            Autorisations Android & Montre connectée
-          </div>
+        <Section id="autorisations" icon={<Smartphone className="w-4 h-4" />} title="Autorisations Android & Montre connectée" isOpen={isOpen('autorisations')} onToggle={toggle}>
 
           <div className="divide-y divide-black/10 dark:divide-white/10 border-y border-black/10 dark:border-white/10">
             {permissionRows.map((row) => (
@@ -771,7 +832,7 @@ export const OptionsView: React.FC<OptionsViewProps> = ({
               </p>
             </div>
           </div>
-        </section>
+        </Section>
       </div>
     </div>
   );
