@@ -148,14 +148,12 @@ export default function App() {
 
   const [now, setNow] = useState<Date>(() => new Date());
 
-  // Alarm protection: last real ring (persisted, so the lock holds after the app is closed)
   const [lastRingAt, setLastRingAt] = useState<number | null>(() =>
     loadJson<number | null>(LAST_RING_KEY, null)
   );
   const [lockWindowMin, setLockWindowMin] = useState<number>(() =>
     loadJson<number>(LOCK_WINDOW_KEY, DEFAULT_LOCK_WINDOW_MIN)
   );
-  // Code that unlocks a protected alarm (2 to 6 digits), null until chosen
   const [guardPin, setGuardPin] = useState<string | null>(() =>
     loadJson<string | null>(GUARD_PIN_KEY, null)
   );
@@ -184,7 +182,6 @@ export default function App() {
   } | null>(null);
   const [ringMuted, setRingMuted] = useState(false);
 
-  // Snooze & Wake-Up Check state (persisted so maxSnoozes & pending checks survive app restarts)
   const [activeSnooze, setActiveSnooze] = useState<ActiveSnooze | null>(() => {
     const stored = loadJson<ActiveSnooze | null>(ACTIVE_SNOOZE_KEY, null);
     if (!stored || stored.resumeAt < Date.now() - 2 * 60 * 60_000) return null;
@@ -204,7 +201,6 @@ export default function App() {
     secondsLeft: number;
   } | null>(null);
 
-  // Active sleep tracking session (persisted across app restarts & overnight screen-off)
   const [sleepSession, setSleepSession] = useState<ActiveSleepSession | null>(() => {
     const stored = loadJson<ActiveSleepSession | null>(ACTIVE_SLEEP_KEY, null);
     const nativeSnap = getNativeSleepMonitor();
@@ -230,7 +226,6 @@ export default function App() {
   const [nativeMicLevel, setNativeMicLevel] = useState(0);
   const [nativeMicActive, setNativeMicActive] = useState(false);
 
-  // Android APK auto-update status + web preview fallback settings
   const [updateStatus, setUpdateStatus] = useState<AndroidUpdateStatus | null>(() =>
     getAndroidUpdateStatus()
   );
@@ -251,7 +246,6 @@ export default function App() {
   nativeMicActiveRef.current = nativeMicActive;
   const muteRestoreTimerRef = useRef<number | null>(null);
 
-  // Sync theme mode (Clair / Sombre / Auto) & chosen harmonized color palette with OS & Android system bars
   useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
 
@@ -266,13 +260,11 @@ export default function App() {
           ? (getAndroidSystemAccent(isDark) ?? tone.accent)
           : tone.accent;
 
-      // Update browser/PWA theme-color meta tag to match harmonized canvas
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
         metaTheme.setAttribute('content', tone.canvas);
       }
 
-      // Sync Android status/nav bars & apply harmonized palette variables
       syncAndroidSystemBars(isDark);
       root.style.setProperty('--bg-canvas', tone.canvas);
       root.style.setProperty('--bg-subtle', tone.subtle);
@@ -342,7 +334,6 @@ export default function App() {
     syncAntiCheatWithAndroid(antiCheat);
   }, [antiCheat]);
 
-  // Persist active snooze & pending wake-up check across WebView/app restarts
   useEffect(() => {
     try {
       if (activeSnooze) {
@@ -358,7 +349,6 @@ export default function App() {
     } catch {    }
   }, [activeSnooze, pendingCheck]);
 
-  // Sync alarms, snooze, and wake-up check with native Android AlarmManager whenever state changes
   const syncFailureRef = useRef(0);
   useEffect(() => {
     const failed = syncAlarmsWithAndroid(
@@ -418,7 +408,6 @@ export default function App() {
     }
   }, []);
 
-  // Listen for live GitHub APK auto-update events emitted by Android MainActivity
   useEffect(() => {
     if (!isAndroidApk()) return;
     const onUpdateStatus = (ev: Event) => {
@@ -443,7 +432,6 @@ export default function App() {
     } catch {    }
   }, [webUpdateCfg]);
 
-  // Persist active sleep session so it is never lost across screen locks, tab switches, or WebView reloads
   useEffect(() => {
     try {
       if (sleepSession) {
@@ -478,7 +466,6 @@ export default function App() {
     };
   }, []);
 
-  // Sync live microphone amplitude, peaks & recorded WAV clips from native Android SleepMonitorService
   useEffect(() => {
     if (!isAndroidApk()) return;
     const applySnapshot = (snap: NativeSleepMonitorSnapshot | null) => {
@@ -546,7 +533,6 @@ export default function App() {
     };
   }, []);
 
-  // Allow native Android notification taps to open a specific tab (e.g., 'tracking' or 'alarms')
   useEffect(() => {
     window.__eveilNativeOpenTab = (tab: string) => {
       if (
@@ -564,7 +550,6 @@ export default function App() {
     };
   }, []);
 
-  // Receive background alarm trigger from Android MainActivity over lock screen / other apps
   useEffect(() => {
     window.__eveilNativeTriggerAlarm = (alarmId: string) => {
       const target = alarms.find((a) => a.id === alarmId) ?? alarms[0];
@@ -648,7 +633,6 @@ export default function App() {
       const current = new Date();
       setNow(current);
 
-      // 1. Check active snooze expiry
       if (activeSnooze && !ringingState && current.getTime() >= activeSnooze.resumeAt) {
         const targetAlarm = alarms.find((a) => a.id === activeSnooze.alarmId);
         setActiveSnooze(null);
@@ -658,7 +642,6 @@ export default function App() {
         return;
       }
 
-      // 2. Check pending Wake-Up Check trigger
       if (pendingCheck && !wakeCheckModal && !ringingState && current.getTime() >= pendingCheck.checkAt) {
         const triggered = pendingCheck;
         setPendingCheck(null);
@@ -667,7 +650,6 @@ export default function App() {
         return;
       }
 
-      // 3. Check scheduled recurring & one-time alarms at second 0
       const hhmm = `${current.getHours().toString().padStart(2, '0')}:${current
         .getMinutes()
         .toString()
@@ -698,7 +680,6 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [alarms, activeSnooze, pendingCheck, wakeCheckModal, ringingState]);
 
-  // Wake-Up Check 60-second countdown
   useEffect(() => {
     if (!wakeCheckModal) return;
     if (wakeCheckModal.secondsLeft <= 0) {
@@ -785,7 +766,6 @@ export default function App() {
     if (ringingState) setGuardPrompt(null);
   }, [ringingState]);
 
-  // Reset or prune alarm bulk-selection when leaving the Alarms tab or when alarms change
   useEffect(() => {
     if (activeTab !== 'alarms' || alarms.length === 0) {
       setSelectionMode(false);
@@ -1026,7 +1006,6 @@ export default function App() {
       setSleepLogs((prev) => [newLog, ...prev]);
     }
 
-    // Arm Wake-Up Check if configured
     if (alarm.wakeUpCheck) {
       const delayMs = alarm.wakeUpCheckDelayMin * 60_000;
       setPendingCheck({

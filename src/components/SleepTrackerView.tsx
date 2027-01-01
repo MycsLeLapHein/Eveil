@@ -114,7 +114,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   const [endingQuality, setEndingQuality] = useState<SleepLogEntry['quality']>('reposé');
   const [showEndConfirm, setShowEndConfirm] = useState(false);
 
-  // Inline audio playback state for recorded sleep clips
   const [playingClipId, setPlayingClipId] = useState<string | null>(null);
   const [playCurrentTime, setPlayCurrentTime] = useState(0);
   const [playDuration, setPlayDuration] = useState(0);
@@ -122,7 +121,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const playQueueRef = useRef<SleepAudioClip[]>([]);
 
-  // Manual log state
   const [showManualForm, setShowManualForm] = useState(false);
   const [manualBed, setManualBed] = useState('23:15');
   const [manualWake, setManualWake] = useState('06:50');
@@ -144,7 +142,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     clipsRef.current = activeSession?.audioClips ?? [];
   }, [activeSession?.soundPeaks, activeSession?.soundEvents, activeSession?.audioClips]);
 
-  // Cleanup audio playback on unmount
   useEffect(() => {
     return () => {
       if (audioElRef.current) {
@@ -190,7 +187,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     };
   }, [nativeMode, activeSession]);
 
-  // Live session elapsed timer
   useEffect(() => {
     if (!activeSession) {
       setElapsedSec(0);
@@ -204,7 +200,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     return () => window.clearInterval(id);
   }, [activeSession]);
 
-  // Ambient sleep timer auto-fade
   useEffect(() => {
     if (!activeSession || !activeSession.ambientSound || ambientTimerMin <= 0) return;
     const timeout = window.setTimeout(() => {
@@ -273,7 +268,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
         const startWebClip = (triggerTime: number, triggerLevel: number) => {
           if (typeof MediaRecorder === 'undefined') return;
           if (webRecorderRef.current && webRecorderRef.current.state === 'recording') {
-            // Extend silence tail
             if (webRecStopTimerRef.current !== null) {
               window.clearTimeout(webRecStopTimerRef.current);
             }
@@ -420,7 +414,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
 
   const handlePlayAllClips = (clips: SleepAudioClip[]) => {
     if (clips.length === 0) return;
-    // Play in chronological order (oldest -> newest)
     const chronological = [...clips].reverse();
     const first = chronological[0];
     const rest = chronological.slice(1);
@@ -449,7 +442,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
       return;
     }
 
-    // Web browser download fallback
     try {
       const a = document.createElement('a');
       a.href = clip.url;
@@ -557,7 +549,6 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     setShowManualForm(false);
   };
 
-  // Summary metrics
   const recentSeven = useMemo(() => logs.slice(0, 7).reverse(), [logs]);
   const weekInfo = useMemo(() => getCurrentWeekInfoFrench(), []);
   const stats = useMemo(() => {
