@@ -177,7 +177,6 @@ export default function App() {
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedAlarmIds, setSelectedAlarmIds] = useState<string[]>([]);
 
-  // Active ringing alarm state
   const [ringingState, setRingingState] = useState<{
     alarm: Alarm;
     snoozeCount: number;
@@ -242,7 +241,6 @@ export default function App() {
     })
   );
 
-  // Toast notice (quiet inline feedback)
   const [notice, setNotice] = useState<string | null>(null);
 
   const lastTriggeredStampRef = useRef<string>('');
@@ -288,7 +286,7 @@ export default function App() {
       localStorage.setItem(THEME_KEY, JSON.stringify(themeMode));
       localStorage.setItem(ACCENT_KEY, JSON.stringify(accentPalette));
     } catch {
-      // Ignore storage quota errors
+      // Stockage plein : on continue sans sauvegarder
     }
 
     if (themeMode === 'system') {
@@ -300,9 +298,7 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(ALARMS_KEY, JSON.stringify(alarms));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [alarms]);
 
   useEffect(() => {
@@ -310,41 +306,31 @@ export default function App() {
       localStorage.setItem(LAST_RING_KEY, JSON.stringify(lastRingAt));
       localStorage.setItem(LOCK_WINDOW_KEY, JSON.stringify(lockWindowMin));
       localStorage.setItem(GUARD_PIN_KEY, JSON.stringify(guardPin));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [lastRingAt, lockWindowMin, guardPin]);
 
   useEffect(() => {
     try {
       localStorage.setItem(ALARM_VOLUME_KEY, JSON.stringify(alarmVolume));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [alarmVolume]);
 
   useEffect(() => {
     try {
       localStorage.setItem(LOGS_KEY, JSON.stringify(sleepLogs));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [sleepLogs]);
 
   useEffect(() => {
     try {
       localStorage.setItem(DEFAULT_RINGTONE_KEY, JSON.stringify(defaultRingtone));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [defaultRingtone]);
 
   useEffect(() => {
     try {
       localStorage.setItem(RANDOM_EXCLUDED_KEY, JSON.stringify(randomExcluded));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
     setRandomExclusions(randomExcluded);
     syncRandomExclusionsWithAndroid(randomExcluded);
   }, [randomExcluded]);
@@ -352,9 +338,7 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(ANTICHEAT_KEY, JSON.stringify(antiCheat));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
     syncAntiCheatWithAndroid(antiCheat);
   }, [antiCheat]);
 
@@ -371,9 +355,7 @@ export default function App() {
       } else {
         localStorage.removeItem(PENDING_CHECK_KEY);
       }
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [activeSnooze, pendingCheck]);
 
   // Sync alarms, snooze, and wake-up check with native Android AlarmManager whenever state changes
@@ -458,9 +440,7 @@ export default function App() {
   useEffect(() => {
     try {
       localStorage.setItem(WEB_UPDATE_KEY, JSON.stringify(webUpdateCfg));
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [webUpdateCfg]);
 
   // Persist active sleep session so it is never lost across screen locks, tab switches, or WebView reloads
@@ -471,9 +451,7 @@ export default function App() {
       } else {
         localStorage.removeItem(ACTIVE_SLEEP_KEY);
       }
-    } catch {
-      // Ignore
-    }
+    } catch {    }
   }, [sleepSession]);
 
   // Automatic Monday purge: keep only Monday -> Sunday recordings, delete previous week on Monday
@@ -665,7 +643,6 @@ export default function App() {
     setRingingState({ alarm, snoozeCount, isTest });
   };
 
-  // Master 1-second horological clock & scheduler
   useEffect(() => {
     const tick = () => {
       const current = new Date();
@@ -740,7 +717,6 @@ export default function App() {
     return () => window.clearTimeout(t);
   }, [wakeCheckModal, alarms]);
 
-  // Next active alarm calculation
   const nextAlarmInfo = useMemo(() => {
     let earliest: { alarm: Alarm; date: Date } | null = null;
     for (const alarm of alarms) {
@@ -757,7 +733,6 @@ export default function App() {
     [alarms]
   );
 
-  // Handlers
   const openNewAlarm = () => {
     const suggested: Alarm = {
       id: `alarm-${Date.now()}`,
@@ -1128,7 +1103,6 @@ export default function App() {
     }
   };
 
-  // Sleep session handlers
   const handleStartSleepSession = (ambient: AmbientSoundId | null, micEnabled: boolean) => {
     const startedAt = Date.now();
     setSleepSession({

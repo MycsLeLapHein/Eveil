@@ -169,7 +169,7 @@ class SoundEngine {
         try {
           navigator.vibrate([260, 140, 260, 400]);
         } catch {
-          // Ignore vibrate errors on unsupported devices
+          // Vibration non prise en charge sur cet appareil
         }
       };
       pulse();
@@ -197,7 +197,7 @@ class SoundEngine {
       try {
         navigator.vibrate(0);
       } catch {
-        // Ignore
+        // Sans conséquence
       }
     }
     if (this.ctx && this.masterGain) {
@@ -332,7 +332,7 @@ class SoundEngine {
         this.ambientGain.gain.cancelScheduledValues(now);
         this.ambientGain.gain.setTargetAtTime(0.0001, now, 0.15);
       } catch {
-        // Ignore
+        // Sans conséquence
       }
     }
     const oldNodes = this.ambientNodes;
@@ -346,7 +346,7 @@ class SoundEngine {
           }
           node.disconnect();
         } catch {
-          // Ignore already stopped nodes
+          // Noeud déjà arrêté
         }
       });
     }, 350);

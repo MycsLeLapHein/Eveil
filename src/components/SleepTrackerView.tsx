@@ -223,9 +223,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
     if (webRecorderRef.current && webRecorderRef.current.state !== 'inactive') {
       try {
         webRecorderRef.current.stop();
-      } catch {
-        // Ignore
-      }
+      } catch {      }
     }
     webRecorderRef.current = null;
     if (micIntervalRef.current !== null) {
@@ -322,7 +320,7 @@ export const SleepTrackerView: React.FC<SleepTrackerViewProps> = ({
               if (recorder.state === 'recording') recorder.stop();
             }, 4000);
           } catch {
-            // Ignore MediaRecorder errors in restricted browsers
+            // MediaRecorder indisponible dans ce navigateur
           }
         };
 
