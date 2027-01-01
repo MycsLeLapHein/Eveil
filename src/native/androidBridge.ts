@@ -340,7 +340,7 @@ export function syncAlarmsWithAndroid(
     const failed = Number(window.EveilAndroid!.syncScheduledAlarms(JSON.stringify(payload)));
     return Number.isFinite(failed) && failed > 0 ? failed : 0;
   } catch {
-    // Ignore bridge serialization errors
+    // Échec de sérialisation du pont Android
     return 0;
   }
 }
